@@ -24,6 +24,28 @@
 # Outputs: SpeciesTree_pruned.nwk, pruned_tree_species.tsv
 
 suppressPackageStartupMessages(library(ape))
+# R cuts error messages at 1000 characters by default, which can lose the lists of
+# tip names in them
+options(warning.length = 8170)
+
+# The branches of a tree of length zero or less (or missing), for an error: CAFE5
+# rejects them. From --iqtree_species_tree they mean species with identical sequences
+# in the supermatrix, which CONCAT_SINGLE_COPY warns about with the details.
+describe_bad_branches <- function(tr) {
+  bad   <- !is.finite(tr$edge.length) | tr$edge.length <= 0
+  node  <- tr$edge[bad, 2]
+  tips  <- sub("\\.clean$", "", tr$tip.label[node[node <= Ntip(tr)]])
+  n_int <- sum(node > Ntip(tr))
+  where <- c(if (length(tips)) paste("the branches to", paste(tips, collapse = ", ")),
+             if (n_int) paste(n_int, if (n_int == 1) "internal branch" else "internal branches"))
+  paste0(sum(bad), if (sum(bad) == 1) " branch" else " branches",
+         " of length zero or less (or missing), which CAFE5 can't use: ",
+         paste(where, collapse = ", and "), ".\n",
+         "With --iqtree_species_tree, this usually means IQ-TREE found identical sequences ",
+         "for these species in its supermatrix: see the warning from CONCAT_SINGLE_COPY ",
+         "earlier in the log. Use OrthoFinder's species tree instead (remove ",
+         "--iqtree_species_tree), or lower --iqtree_min_occupancy if that gives enough orthogroups.")
+}
 
 args      <- commandArgs(trailingOnly = TRUE)
 tree_file <- args[1]
@@ -89,7 +111,7 @@ stopifnot("Pruned tree must stay rooted" = is.rooted(pruned))
 stopifnot("Pruned tree must stay binary" = is.binary(pruned))
 if (!is.null(pruned$edge.length)) {
   if (any(!is.finite(pruned$edge.length)) || any(pruned$edge.length <= 0)) {
-    stop("Pruned tree contains non-positive or non-finite branch lengths.")
+    stop("The pruned tree has ", describe_bad_branches(pruned))
   }
   # Pruning cannot break ultrametricity; check anyway so a calibrated tree is
   # never silently handed to CAFE5 in a state it would reject.
