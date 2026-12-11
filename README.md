@@ -293,6 +293,7 @@ Notes:
 By default the species tree passed to CAFE5 is the one OrthoFinder infers and roots itself.
 OrthoFinder 3.2 builds it from a concatenated alignment of single-copy orthogroups (with `-M msa`,
 its default); OrthoFinder 2.5.5 (`--orthofinder_v2`) uses STAG over the per-orthogroup gene trees.
+With `--orthofinder_core`, the tree of all species comes from ASTRAL-Pro over the gene trees.
 `--iqtree_species_tree` replaces that with a supermatrix maximum-likelihood tree, which is the
 more standard approach for a published species phylogeny:
 
@@ -336,6 +337,7 @@ Outputs are written to `results/species_tree/`:
 | `iqtree/species_tree.iqtree` | IQ-TREE2 report, including the model chosen per partition |
 | `supermatrix/supermatrix.faa` | Concatenated alignment |
 | `supermatrix/partitions.txt` | Partition boundaries, one per orthogroup |
+| `supermatrix/supermatrix_warning.txt` | Only if some species have identical sequences in the supermatrix: which ones, and what to do (see below) |
 
 > **No particular `--orthofinder_method` is needed.** The single-copy orthogroups are aligned
 > by the pipeline itself, so this works with `--orthofinder_method dendroblast` as well as with
@@ -385,9 +387,18 @@ in `bin/` rebuild the proteomes from published output. Both reproduce the origin
 > `--iqtree_partition_model LG+F+G4`. Note IQ-TREE rejects `-m <model>` alongside a partition
 > file, so the fixed model must go in the partition file via that parameter.
 
-> **Only orthogroups present exactly once in every species are used.** With many species, or
-> with fragmented annotations, this set can get small — `CONCAT_SINGLE_COPY` reports how many
-> orthogroups it kept and why the rest were dropped, so check that count in the log.
+> **With many species, few orthogroups may qualify.** By default only orthogroups present exactly
+> once in every species are used, and with a few hundred species, or fragmented annotations,
+> there may be only one or two. `CONCAT_SINGLE_COPY` reports how many orthogroups it kept and why
+> the rest were dropped. If the supermatrix is then too short to tell some species apart, it
+> warns in the log, before IQ-TREE runs, and writes `supermatrix/supermatrix_warning.txt`: IQ-TREE
+> puts species with identical sequences on zero-length branches, which CAFE5 can't use, so
+> `PRUNE_TREE` or `CAFE_PREP` stops if CAFE includes them. The warning names them and gives how
+> many orthogroups lower `--iqtree_min_occupancy` values would give. If none gives at least about
+> 100, use OrthoFinder's species tree instead (leave out `--iqtree_species_tree`). OrthoFinder
+> chooses the orthogroups for its tree itself: with `-M msa` it allows a few species to have
+> several copies and lowers the share of species required until it has at least 100, and with
+> `--orthofinder_core` it uses the gene trees of all orthogroups, multi-copy ones included.
 
 > **A better tree is not automatically a correctly placed taxon.** Supermatrix ML concatenation
 > is exactly the setting where incomplete lineage sorting and gene-tree conflict can produce a

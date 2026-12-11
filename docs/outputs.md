@@ -253,6 +253,7 @@ this tree rather than the OrthoFinder one in `results/orthofinder_cafe/`.
 | `iqtree/species_tree.log` | IQ-TREE2 run log |
 | `supermatrix/supermatrix.faa` | Concatenated single-copy orthogroup alignment, one sequence per species |
 | `supermatrix/partitions.txt` | Partition boundaries in the supermatrix, one per orthogroup |
+| `supermatrix/supermatrix_warning.txt` | Only if some species have identical sequences in the supermatrix: which ones, how many orthogroups lower `--iqtree_min_occupancy` values would give, and when to use OrthoFinder's tree instead |
 
 With `--tree_calibrations`, the same directory also holds the time-calibrated tree, dated with `ape::chronos` or, with `--dating_method lsd2`, IQ-TREE's LSD2:
 
@@ -278,8 +279,11 @@ SH-aLRT ≥ 80 and UFboot ≥ 95; treat anything below that as unresolved rather
 the displayed topology.
 
 Check the `CONCAT_SINGLE_COPY` log (or the task's `.command.out`) for how many orthogroups made it
-into the supermatrix. Only orthogroups present exactly once in every species are used, so the
-count can fall sharply as species are added or if any annotation is fragmented.
+into the supermatrix. By default only orthogroups present exactly once in every species are used
+(`--iqtree_min_occupancy` relaxes that), so the count can fall sharply as species are added or if
+any annotation is fragmented. If the supermatrix is too short to tell some species apart,
+`supermatrix_warning.txt` names them: IQ-TREE puts them on zero-length branches, which CAFE5
+can't use.
 
 ---
 
