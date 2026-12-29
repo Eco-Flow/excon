@@ -20,9 +20,12 @@
 #   kind       "branch" ends there; "loop" leaves above the step and rejoins the main line at
 #              `rejoin` (the `id` of a later step; default: just below this step)
 #   attach     for a branch, which of its stations the step's line runs to (default 0, the first)
+#   x          for a loop, where its line runs (default: with the other branches)
 #   title, colour, notes   draw it in a coloured box
 #   stations   label, processes, tool as above; `or = true` writes OR above it;
 #              `input` is an alternative input from the right
+# [step.bypass] is a line that skips steps: it leaves above this step and joins the station
+# whose `id` is `rejoin`, with a label and notes beside it
 
 [zones.orthogroups]
 title = "ORTHOGROUPS"
@@ -88,16 +91,24 @@ stations = [
 ]
 
 [[step]]
-label = "All-vs-all search"
-processes = ["ORTHOFINDER_BLAST_CAFE"]
-tool = "v3"
 zone = "orthogroups"
 [step.side]
 kind = "loop"
 rejoin = "after_orthofinder"
+x = 362
 stations = [
-  { label = "Older version, in one step", processes = ["ORTHOFINDER_V2_CAFE"], tool = "v2.5.5", or = true },
+  { label = "Older version", processes = ["ORTHOFINDER_V2_CAFE"], tool = "v2.5.5", or = true },
 ]
+
+[[step]]
+label = "All-vs-all search"
+processes = ["ORTHOFINDER_BLAST_CAFE"]
+tool = "v3"
+zone = "orthogroups"
+[step.bypass]
+rejoin = "assign"
+label = "Other species"
+notes = ["with a core set, only", "the core is searched"]
 
 [[step]]
 input = "Search results"
@@ -110,7 +121,8 @@ tool = "v3"
 zone = "orthogroups"
 
 [[step]]
-label = "Many species:\nassign the rest"
+id = "assign"
+label = "Assign the\nother species"
 processes = ["ORTHOFINDER_ASSIGN_CAFE"]
 tool = "v3"
 zone = "orthogroups"

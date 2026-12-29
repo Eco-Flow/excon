@@ -31,7 +31,7 @@ SVG = HERE / 'excon_pipeline.svg'
 
 # Geometry and colours of the hand-drawn excon_pipeline.5.svg
 BLACK, GREY, TAG_GREY = '#000000', '#7f7f7f', '#555555'
-WIDTH, MAIN_X, SIDE_X = 516, 198, 291
+WIDTH, MAIN_X, BYPASS_X, SIDE_X = 520, 198, 240, 291
 LINE_W, R, SIDE_R = 8, 9, 7
 STEP, INPUT_STEP, JOIN_STEP, SIDE_STEP = 56, 50, 30, 42
 LABEL_H, TAG_H = 15, 13
@@ -243,6 +243,7 @@ def is_station(s):
 
 def draw_side(d, s):
     side, ys = s['side'], s['side']['ys']
+    x = side.get('x', SIDE_X)
     if side['kind'] == 'branch':
         at = ys[side.get('attach', 0)]
         d.line([(MAIN_X, at), (SIDE_X, at)], GREY)
@@ -251,7 +252,7 @@ def draw_side(d, s):
         top, bottom = ys[0], ys[-1]
     else:
         top, bottom = side['start'], side['end']
-        d.line([(MAIN_X, top), (SIDE_X, top), (SIDE_X, bottom), (MAIN_X, bottom)], GREY)
+        d.line([(MAIN_X, top), (x, top), (x, bottom), (MAIN_X, bottom)], GREY)
     if 'title' in side:
         box_top = top - (22 if side['kind'] == 'branch' else 10)
         box_bottom = bottom + (18 if side['kind'] == 'branch' else 10)
@@ -260,19 +261,27 @@ def draw_side(d, s):
         d.write(right - 2, box_top - 5, side['title'], 'title', 'end')
     for st, y in zip(side['stations'], ys):
         if st.get('end'):
-            d.write(SIDE_X + 14, y + 5, st['label'])
+            d.write(x + 14, y + 5, st['label'])
             continue
-        d.station(SIDE_X, y, SIDE_R, BLACK, st.get('processes', ()))
-        d.label(SIDE_X + 14, y, st)
+        d.station(x, y, SIDE_R, BLACK, st.get('processes', ()))
+        d.label(x + 14, y, st)
         if st.get('or'):
-            d.write(SIDE_X + 14, y - 18, 'OR')
+            d.write(x + 14, y - 18, 'OR')
         if 'input' in st:
             iy = y + 25
-            d.line([(SIDE_X, iy), (SIDE_X + 14, iy)], GREY)
-            d.arrow(SIDE_X + 20, iy, 'left', GREY)
-            d.write(SIDE_X + 38, iy + 5, st['input'])
+            d.line([(x, iy), (x + 14, iy)], GREY)
+            d.arrow(x + 20, iy, 'left', GREY)
+            d.write(x + 38, iy + 5, st['input'])
     for i, note in enumerate(side.get('notes', ())):
-        d.write(SIDE_X + 14, ys[-1] + 34 + 15 * i, note, 'note')
+        d.write(x + 14, ys[-1] + 34 + 15 * i, note, 'note')
+
+
+def draw_bypass(d, bypass, top, bottom):
+    d.line([(MAIN_X, top), (BYPASS_X, top), (BYPASS_X, bottom), (MAIN_X, bottom)], GREY)
+    y = (top + bottom) / 2
+    d.write(BYPASS_X + 14, y, bypass['label'])
+    for i, note in enumerate(bypass.get('notes', ())):
+        d.write(BYPASS_X + 14, y + 16 + 14 * i, note, 'note')
 
 
 def draw(spec):
@@ -285,6 +294,9 @@ def draw(spec):
         y = s['y']
         if 'side' in s:
             draw_side(d, s)
+        if 'bypass' in s:
+            end = next(t['y'] for t in steps if t.get('id') == s['bypass']['rejoin'])
+            draw_bypass(d, s['bypass'], y - 28, end)
         if 'start' in s:
             d.arrow(MAIN_X, y, 'down', BLACK)
             d.write(MAIN_X - 18, y, s['start'], anchor='end')
