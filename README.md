@@ -158,6 +158,8 @@ you want for that gene. The pipeline uses the proteins as they are, apart from s
 | `--ncbi_max_forks` | Genome downloads to run concurrently. Each parses the full NCBI assembly summary for its taxonomic group, so fewer at once can be faster on a laptop; raise it on a cluster | `10` |
 | `--forks` | Cap on how many tasks of each process run in parallel | `null` (unlimited) |
 | `--publish_dir_mode` | How results are placed in `--outdir`: `copy`, `symlink`, `link`, … | `copy` |
+| `--save_orthofinder_full` | Publish everything OrthoFinder writes, and its sequence search (`orthofinder_blast/`). Without it, `orthofinder_cafe/` has only the orthogroup tables, summary statistics and species trees: not the gene trees, alignments, per-orthogroup sequences, pairwise orthologs or `WorkingDirectory/`, which can be thousands of files and several GB. Needed for `--orthofinder_blast_results`, and for `--orthofinder_msa_dir`/`--orthofinder_genetree_dir` in a later run | `false` |
+| `--save_intermediates` | Also publish intermediate files: genome downloads (`ncbigenomedownload/`), GFFREAD proteins (`gffread/`), AGAT's longest-isoform GFFs, the GO input lists (`go_inputs/`), eggNOG's hits and seed orthologs, `CAFE_PREP`'s copies of its inputs, and BUSCO's and QUAST's run folders | `false` |
 | `--clean` | Delete work directories when the pipeline completes | `false` |
 
 ### Quality statistics (optional)
@@ -228,7 +230,7 @@ annotation noise.
 | `--orthofinder_search` | Sequence search program (`-S`): `diamond`, `diamond_ultra_sens`, `blast` or `mmseqs`. DIAMOND is much faster than BLAST | `diamond` |
 | `--orthofinder_msa_prog` | MSA program (`-A`, with `-M msa`): `famsa`, `mafft` or `muscle`; with `--orthofinder_v2`, `mafft` or `muscle` | `famsa` (OrthoFinder 3.2); `mafft` with `--orthofinder_v2` |
 | `--orthofinder_tree` | Gene tree program (`-T`, with `-M msa`): `fasttree`, `fasttree_fastest`, `raxml` or `iqtree3`; with `--orthofinder_v2`, `fasttree`, `raxml`, `raxml-ng` or `iqtree` | `fasttree` |
-| `--orthofinder_blast_results` | Path to a blast `WorkingDirectory` from a previous `ORTHOFINDER_BLAST` run (published to `results/orthofinder_blast/`). Skips the sequence search and runs only orthogroup inference and phylogeny — useful for resuming after a failed phylogeny stage or retrying with different tree options | `null` |
+| `--orthofinder_blast_results` | Path to a blast `WorkingDirectory` from a previous `ORTHOFINDER_BLAST` run (published to `results/orthofinder_blast/` with `--save_orthofinder_full`). Skips the sequence search and runs only orthogroup inference and phylogeny — useful for resuming after a failed phylogeny stage or retrying with different tree options | `null` |
 
 > **Note:** `-A` and `-T` only work with `-M msa`. OrthoFinder stops with an error if `--orthofinder_msa_prog` or `--orthofinder_tree` is combined with `--orthofinder_method dendroblast`. With `--orthofinder_v2` they also need `--orthofinder_method msa`, since OrthoFinder 2.5.5 defaults to DendroBLAST.
 
@@ -371,8 +373,8 @@ in `bin/` rebuild the proteomes from published output. Both reproduce the origin
 
 | script | needs | use when |
 |--------|-------|----------|
-| `proteomes_from_orthofinder.py -r <orthofinder results> -o proteomes` | the OrthoFinder `WorkingDirectory/` | preferred — these are the exact sequences OrthoFinder was given |
-| `rename_fasta_standalone.py -f results/gffread -g results/agat -o proteomes` | published GFFREAD + AGAT output | the OrthoFinder directory is incomplete |
+| `proteomes_from_orthofinder.py -r <orthofinder results> -o proteomes` | the OrthoFinder `WorkingDirectory/` (published with `--save_orthofinder_full`, and by versions before v2.7.0) | preferred — these are the exact sequences OrthoFinder was given |
+| `rename_fasta_standalone.py -f results/gffread -g results/agat -o proteomes` | published GFFREAD + AGAT output (with `--save_intermediates`, and before v2.7.0) | the OrthoFinder directory is incomplete |
 
 > **Give `IQTREE_SPECIES_TREE` plenty of memory on a scheduler.** IQ-TREE rejects its own
 > `-mem` flag when a partition model is in use, so the pipeline cannot cap its memory and
@@ -552,8 +554,8 @@ warning.
 | `--input_tree_is_dated` | Treat `--input_tree` as an already time-calibrated, ultrametric tree (branch lengths in Myr). Passed to every CAFE5 stage unchanged (no `RESCALE_TREE`, no `chronoMPL()`, no rescaling). λ is then per-Myr. | `false` |
 | `--cafe_zero_root` | Also fit the families the main model drops for having no genes on one side of the root, in a separate sensitivity run with CAFE5's `-z` (λ fixed to the main estimate), published in `cafe/zero_root/` and never merged into the main results. Before v2.7.0 this added `-z` to every CAFE5 call, including the main model. | `false` |
 | `--cafe_focus_clades` | Focus node(s) for alignment/gene-tree retrieval: CAFE node label(s) or `\|`-separated tip-species sets whose MRCA defines a node (robust to CAFE renumbering). | `null` |
-| `--orthofinder_msa_dir` | OrthoFinder `MultipleSequenceAlignments/` dir; with `--orthofinder_genetree_dir` and `--cafe_focus_clades`, copies out alignments/trees of families significantly expanded at the focus node(s). | `null` |
-| `--orthofinder_genetree_dir` | OrthoFinder `Resolved_Gene_Trees/` directory. See `--orthofinder_msa_dir`. | `null` |
+| `--orthofinder_msa_dir` | OrthoFinder `MultipleSequenceAlignments/` dir; with `--orthofinder_genetree_dir` and `--cafe_focus_clades`, copies out alignments/trees of families significantly expanded at the focus node(s). excon publishes these from its own OrthoFinder run only with `--save_orthofinder_full`. | `null` |
+| `--orthofinder_genetree_dir` | OrthoFinder `Resolved_Gene_Trees/` directory (published with `--save_orthofinder_full`). See `--orthofinder_msa_dir`. | `null` |
 
 > **Species-subset CAFE with a dated tree.** To run CAFE on a subset of species while reusing the
 > HOG definitions of a larger OrthoFinder v2 analysis, supply the full `N0.tsv`
@@ -821,7 +823,7 @@ results/
 │   ├── base/                        # CAFE_PREP outputs
 │   │   ├── hog_gene_counts.tsv      # Filtered gene count input to CAFE
 │   │   ├── hog_filtering_report.tsv # Why each family was kept for the main run or left out
-│   │   └── SpeciesTree_rooted_ultra.txt  # Ultrametric tree used by CAFE5
+│   │   └── cafe_input_tree.txt      # Ultrametric tree used by CAFE5
 │   ├── best/                        # Full CAFE5 results for the winning model (uniform or Poisson)
 │   ├── cafe_family_status.tsv       # What became of every gene family (see Output Guide)
 │   ├── large_families/              # Families too large for the main model, each fitted with λ fixed to the main estimate (--cafe_large_mode)
@@ -853,14 +855,13 @@ results/
 │   ├── *.emapper.annotations        # Raw EggNOG-mapper annotation files (one per species)
 │   ├── OG_annotation_summary.tsv    # Per-orthogroup functional summary (description, COG, KEGG, PFAM)
 │   └── go_files/                    # Per-species GO annotation files
-├── gffread/
-│   └── *.fasta                      # Protein sequences per species
-├── ncbigenomedownload/
-│   ├── *.fna.gz                     # Downloaded genome assemblies
-│   └── *.gff.gz                     # Downloaded annotations
+├── gffread/                         # [optional, --save_intermediates] Protein sequences per species, before cleaning
+├── ncbigenomedownload/              # [optional, --save_intermediates] Downloaded genome assemblies and annotations
+├── proteomes/                       # The proteome of each species, as used throughout
 ├── orthofinder_cafe/
-│   ├── ortho_cafe/                  # OrthoFinder results including species tree
+│   ├── ortho_cafe/                  # OrthoFinder's orthogroup tables, summary statistics and species trees (everything with --save_orthofinder_full)
 │   └── ortho_cafe_assign/           # [optional, --orthofinder_core] Results for all species, after assigning the non-core ones
+├── orthofinder_blast/               # [optional, --save_orthofinder_full] The sequence search, for --orthofinder_blast_results
 ├── busco/                           # [optional, --stats] BUSCO completeness results
 ├── agat/                            # [optional, --stats] AGAT annotation statistics
 ├── quast/                           # [optional, --stats] Assembly contiguity statistics

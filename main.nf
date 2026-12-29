@@ -33,6 +33,7 @@ include { ORTHOFINDER_BLAST as ORTHOFINDER_BLAST_CAFE } from './modules/local/or
 include { ORTHOFINDER_PHYLO as ORTHOFINDER_PHYLO_CAFE } from './modules/local/orthofinder_phylo.nf'
 include { ORTHOFINDER_V2 as ORTHOFINDER_V2_CAFE } from './modules/local/orthofinder_v2.nf'
 include { ORTHOFINDER_ASSIGN as ORTHOFINDER_ASSIGN_CAFE } from './modules/local/orthofinder_assign.nf'
+include { ORTHOFINDER_SUMMARY } from './modules/local/orthofinder_summary.nf'
 include { EXTRACT_SINGLE_COPY } from './modules/local/extract_single_copy.nf'
 include { ALIGN_SINGLE_COPY } from './modules/local/align_single_copy.nf'
 include { CONCAT_SINGLE_COPY } from './modules/local/concat_single_copy.nf'
@@ -89,6 +90,8 @@ params {
     trace_report_suffix       : String
     help                      : Boolean
     publish_dir_mode          : String
+    save_orthofinder_full     : Boolean
+    save_intermediates        : Boolean
     groups                    : String
     ncbi_max_forks            : Integer
     stats                     : Boolean
@@ -488,6 +491,8 @@ workflow {
     if (!params.skip_cafe || params.iqtree_species_tree) {
 
         ch_orthofinder_dir = Channel.empty()
+        // the OrthoFinder runs of this analysis, for ORTHOFINDER_SUMMARY
+        ch_orthofinder_runs = Channel.empty()
 
         if (params.orthofinder_results) {
             // Reuse a completed OrthoFinder run rather than repeating it.
@@ -519,6 +524,7 @@ workflow {
             ch_speciestree     = ORTHOFINDER_V2_CAFE.out.speciestree
             ch_orthologues     = ORTHOFINDER_V2_CAFE.out.orthologues
             ch_orthofinder_dir = ORTHOFINDER_V2_CAFE.out.orthofinder
+            ch_orthofinder_runs = ORTHOFINDER_V2_CAFE.out.orthofinder
         } else {
             // Stage 1: the all-against-all sequence search, DIAMOND by default (CPU-heavy, parallelisable)
             // Stage 2: orthogroup inference + phylogeny (different resource profile)
@@ -542,6 +548,7 @@ workflow {
             }
 
             ORTHOFINDER_PHYLO_CAFE ( ch_blast_wd )
+            ch_orthofinder_runs = ORTHOFINDER_PHYLO_CAFE.out.orthofinder
 
             if (params.orthofinder_core) {
                 ORTHOFINDER_ASSIGN_CAFE (
@@ -554,11 +561,19 @@ workflow {
                 ch_speciestree     = ORTHOFINDER_ASSIGN_CAFE.out.speciestree
                 ch_orthologues     = ORTHOFINDER_ASSIGN_CAFE.out.orthologues
                 ch_orthofinder_dir = ORTHOFINDER_ASSIGN_CAFE.out.orthofinder
+                ch_orthofinder_runs = ch_orthofinder_runs.mix(ORTHOFINDER_ASSIGN_CAFE.out.orthofinder)
             } else {
                 ch_speciestree     = ORTHOFINDER_PHYLO_CAFE.out.speciestree
                 ch_orthologues     = ORTHOFINDER_PHYLO_CAFE.out.orthologues
                 ch_orthofinder_dir = ORTHOFINDER_PHYLO_CAFE.out.orthofinder
             }
+        }
+
+        // Without --save_orthofinder_full, publish only each run's orthogroup tables,
+        // summary statistics and species trees (with it, the OrthoFinder steps publish
+        // their whole run directories)
+        if (!params.save_orthofinder_full) {
+            ORTHOFINDER_SUMMARY ( ch_orthofinder_runs )
         }
 
         // Optionally replace the OrthoFinder species tree with an IQ-TREE2 tree

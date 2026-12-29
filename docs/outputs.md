@@ -19,12 +19,38 @@ results/
 ├── eggnogmapper/            # [optional] EggNOG GO annotations
 ├── proteomes/               # Per-species proteomes (the gene IDs used throughout)
 ├── orthofinder_cafe/        # OrthoFinder species tree and orthogroups (ortho_cafe/; with --orthofinder_core, ortho_cafe/ is the core run and ortho_cafe_assign/ has all species)
+├── orthofinder_blast/       # [optional, --save_orthofinder_full] OrthoFinder's sequence search
 ├── species_tree/            # [optional, --iqtree_species_tree] IQ-TREE2 species tree
 ├── busco/                   # [optional, --stats] BUSCO completeness
 ├── agat/                    # [optional, --stats] Annotation statistics
 ├── quast/                   # [optional, --stats] Assembly statistics
+├── gffread/                 # [optional, --save_intermediates] Proteins before cleaning
+├── ncbigenomedownload/      # [optional, --save_intermediates] Downloaded genomes and annotations
 └── pipeline_info/           # Execution reports, DAG, software versions
 ```
+
+### What is published, and what isn't
+
+By default `--outdir` holds the results and what is needed to reuse them, not every file the
+pipeline's tools write. Two options add the rest:
+
+- **`--save_orthofinder_full`**: everything OrthoFinder writes, and its sequence search
+  (`orthofinder_blast/`). Without it, `orthofinder_cafe/<run>/` has `Orthogroups/`,
+  `Phylogenetic_Hierarchical_Orthogroups/`, `Comparative_Genomics_Statistics/`,
+  `Gene_Duplication_Events/`, the species trees at the top of `Species_Tree/`, `Citation.txt` and
+  `Log.txt`. It leaves out the gene trees, alignments, per-orthogroup sequences, pairwise orthologs
+  (`Orthologs/`), putative xenologs, the tree rooted at each candidate outgroup and
+  `WorkingDirectory/`: in a 10-species test run, about 6,100 files. `--orthofinder_results` needs
+  only what is published without it; `--orthofinder_blast_results`, and
+  `--orthofinder_msa_dir`/`--orthofinder_genetree_dir` in a later run, need it.
+- **`--save_intermediates`**: genome downloads (`ncbigenomedownload/`), GFFREAD's proteins
+  (`gffread/`; `proteomes/` has the cleaned ones used), AGAT's longest-isoform GFFs, the GO input
+  lists (`cafe_go/…/go_inputs/`), eggNOG's `.emapper.hits` and `.emapper.seed_orthologs`,
+  `CAFE_PREP`'s copies of its inputs (`cafe/base/N0.tsv`, `pruned_tree`) and of its tree
+  (`SpeciesTree_rooted_ultra.txt`, the same tree as `cafe_input_tree.txt`), and BUSCO's and
+  QUAST's run folders (BUSCO's includes the downloaded lineage and a file per BUSCO gene).
+  Without it, `busco/` has the summaries, full tables and missing lists, and `quast/` the report
+  tables.
 
 ---
 
@@ -115,7 +141,7 @@ The dot plot adds two extra dimensions: dot **size** encodes the number of signi
 | File | Where | Description |
 |------|-------|-------------|
 | `*_TopGo_results_ALL.tab` | `cafe_go/<go_algo>_cutoff<go_cutoff>_type<go_type>/topgo_results/` | topGO results for each species/node and direction: every term with raw P below the cutoff, with all P-value corrections (over every term tested) and fold enrichment |
-| `*.pos.txt`, `*.neg.txt`, `*.BK.txt.uniq` | `cafe_go/…/go_inputs/` | The expanded/contracted families tested, and the background: the families CAFE5 modelled that contain the species |
+| `*.pos.txt`, `*.neg.txt`, `*.BK.txt.uniq` | `cafe_go/…/go_inputs/`, with `--save_intermediates` | The expanded/contracted families tested, and the background: the families CAFE5 modelled that contain the species |
 | `TopGO_barplot_*.pdf` | `cafe_go_summary/cafe_go/raw_plotting_files/cafe_go_{pos,neg}.tar.gz` | Horizontal bar chart (ggplot2) |
 | `TopGO_dotplot_*.pdf` | as above | Dot plot with fold enrichment and gene count (ggplot2) |
 | `TopGO_Pval_barplot_*.pdf` | as above | Legacy bar chart (base R, retained for compatibility) |

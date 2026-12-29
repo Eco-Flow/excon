@@ -89,6 +89,17 @@
           "fa_icon": "fas fa-copy",
           "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"]
         },
+        "save_orthofinder_full": {
+          "type": "boolean",
+          "description": "Publish everything OrthoFinder writes, and its sequence search (orthofinder_blast/), instead of only its orthogroup tables, summary statistics and species trees.",
+          "help_text": "Needed for the gene trees, alignments and per-orthogroup sequences, for --orthofinder_blast_results (restarting OrthoFinder from the search), for --orthofinder_msa_dir/--orthofinder_genetree_dir in a later run, and for bin/proteomes_from_orthofinder.py. These can be thousands of files and several GB. --orthofinder_results needs only what is published without it.",
+          "fa_icon": "fas fa-folder-plus"
+        },
+        "save_intermediates": {
+          "type": "boolean",
+          "description": "Also publish intermediate files: genome downloads, GFFREAD proteins, AGAT longest-isoform GFFs, the GO input lists (go_inputs/), eggNOG hits and seed orthologs, CAFE_PREP's copies of its inputs, and BUSCO's and QUAST's full run folders.",
+          "fa_icon": "fas fa-folder-plus"
+        },
         "ncbi_max_forks": {
           "type": "integer",
           "default": 10,

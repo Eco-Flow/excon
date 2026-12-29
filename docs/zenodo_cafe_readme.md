@@ -34,7 +34,7 @@ turnover rate (lambda) and fit an error model for annotation noise.
 | File | Description |
 |------|-------------|
 | `hog_gene_counts.tsv` | Input gene-family count table passed to CAFE5. One row per orthogroup/HOG, one column per species, values are gene copy numbers. |
-| `SpeciesTree_rooted_ultra.txt` | Ultrametric rooted species tree (Newick) used by CAFE5. Branch lengths are in units scaled for CAFE5 (see `--tree_scale_factor` parameter). |
+| `cafe_input_tree.txt` | Ultrametric rooted species tree (Newick) used by CAFE5 (before v2.7.0 also, or only, as `SpeciesTree_rooted_ultra.txt`). Branch lengths are in units scaled for CAFE5 (see `--tree_scale_factor` parameter). |
 | `lambda.txt` | Global lambda estimate from the base CAFE5 run. Lambda is the per-gene per-unit-time rate of gene gain and loss assumed under the birth-death model. |
 | `hog_filtering_report.tsv` | (optional) Summary of gene families filtered before CAFE5, if `--max_differential` filtering was applied. Columns: family ID, max pairwise species difference, kept/removed status. |
 | `hog_gene_counts_large.tsv` | (optional) Families excluded from the main run because their copy-number variance was too high for one shared model to fit. Each is analysed on its own (see `cafe/large_families/`). |
@@ -42,7 +42,7 @@ turnover rate (lambda) and fit an error model for annotation noise.
 | `Out_cafe_errormodel/Base_error_model.txt` | Fitted error model parameters. CAFE5 uses this to account for gene-count errors caused by incomplete genome assemblies or annotation artefacts. |
 | `cafe_base.log` | CAFE5 stdout/stderr log from the baseline run. |
 | `cafe_errormodel.log` | CAFE5 stdout/stderr log from the error-model fitting run. |
-| `pruned_tree/` | Intermediate tree files produced during species-tree processing. |
+| `pruned_tree/` | Intermediate tree files produced during species-tree processing (from v2.7.0, only with `--save_intermediates`). |
 
 ### `cafe/gamma/` and `cafe/gamma_per_family/`
 
@@ -168,7 +168,7 @@ identically by the pipeline.
 
 ### `go_inputs/`
 
-Raw input files used for the topGO enrichment runs. Provided for
+Raw input files used for the topGO enrichment runs (from v2.7.0, only with `--save_intermediates`). Provided for
 reproducibility — these files can be used to re-run or modify the GO analysis
 independently of the pipeline.
 
