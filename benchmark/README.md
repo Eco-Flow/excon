@@ -216,7 +216,7 @@ from the NCBI Assembly table.
 | Factor | Contiguous (`--min-n50`) | Fragmented (`--min-n50` / `--max-n50`) |
 |--------|--------------------------|----------------------------------------|
 | Bacteria | `--min-n50 500000` (≥500 kb) | `--min-n50 10000 --max-n50 100000` |
-| Insect | `--min-n50 2000000` (≥1 Mb) | `--min-n50 1000 --max-n50 1500000` |
+| Insect | `--min-n50 2000000` (≥2 Mb) | `--min-n50 1000 --max-n50 1500000` |
 | Mammal | `--min-n50 90000000` (≥90 Mb) | `--min-n50 3000000 --max-n50 50000000` |
 
 The floor on the fragmented band (`--min-n50`) is important — without it you
