@@ -7,9 +7,9 @@
 #   label      its name ("\n" starts a new line); a station is drawn for it
 #              Say what the step does, not what runs it: "Assembly contiguity", not "QUAST"
 #   processes  the main.nf processes it stands for (--check wants each exactly once)
-#   tag        what runs it, drawn in brackets under the label: the tool's name, as its authors
-#              write it. Leave it out where excon's own script does the work: the tag is then
-#              the module's name (the first process)
+#              The first one's module is drawn in brackets under the label, so put the one
+#              that does the main work first
+#   tool       added after the module's name where that doesn't say what runs, or which version
 #   start      the input at the top of the main line
 #   optional   true: grey station, only run with an option
 #   input      an alternative input, joining the main line from the left. Inputs are arrows,
@@ -21,7 +21,7 @@
 #              `rejoin` (the `id` of a later step; default: just below this step)
 #   attach     for a branch, which of its stations the step's line runs to (default 0, the first)
 #   title, colour, notes   draw it in a coloured box
-#   stations   label, processes, tag as above; `or = true` writes OR above it;
+#   stations   label, processes, tool as above; `or = true` writes OR above it;
 #              `input` is an alternative input from the right
 
 [zones.orthogroups]
@@ -42,7 +42,6 @@ start = "Input CSV"
 [[step]]
 label = "Download genomes"
 processes = ["NCBIGENOMEDOWNLOAD"]
-tag = "ncbi-genome-download"
 
 [[step]]
 input = "Local fasta + gff"
@@ -50,25 +49,22 @@ input = "Local fasta + gff"
 [[step]]
 label = "Decompress files"
 processes = ["GUNZIP"]
-tag = "gunzip"
 
 [[step]]
 label = "Keep longest isoform"
 processes = ["AGAT_SPKEEPLONGESTISOFORM"]
-tag = "AGAT"
 
 [[step]]
 label = "Extract proteins"
 processes = ["GFFREAD"]
-tag = "GffRead"
 [step.side]
 kind = "branch"
-title = "STATS"
+title = "QUALITY CONTROL"
 colour = "#47b973"
 stations = [
-  { label = "Gene completeness", processes = ["BUSCO_BUSCO"], tag = "BUSCO" },
-  { label = "Assembly contiguity", processes = ["QUAST"], tag = "QUAST" },
-  { label = "Annotation statistics", processes = ["AGAT_SPSTATISTICS"], tag = "AGAT" },
+  { label = "Gene completeness", processes = ["BUSCO_BUSCO"] },
+  { label = "Assembly contiguity", processes = ["QUAST"] },
+  { label = "Annotation statistics", processes = ["AGAT_SPSTATISTICS"] },
 ]
 
 [[step]]
@@ -85,22 +81,22 @@ attach = 1
 title = "FUNCTIONAL ANNOTATION"
 colour = "#000000"
 stations = [
-  { label = "Download database", processes = ["EGGNOG_DOWNLOAD"], tag = "eggNOG-mapper", input = "or your own database" },
-  { label = "Annotate proteins", processes = ["EGGNOGMAPPER"], tag = "eggNOG-mapper" },
+  { label = "Download database", processes = ["EGGNOG_DOWNLOAD"], input = "or your own database" },
+  { label = "Annotate proteins", processes = ["EGGNOGMAPPER"] },
   { label = "List GO terms per gene", processes = ["EGGNOG_TO_GO"], input = "or your own GO files" },
   { label = "Feeds the * and ** steps", end = true },
 ]
 
 [[step]]
-label = "Search proteins\nagainst each other"
+label = "All-vs-all search"
 processes = ["ORTHOFINDER_BLAST_CAFE"]
-tag = "OrthoFinder"
+tool = "v3"
 zone = "orthogroups"
 [step.side]
 kind = "loop"
 rejoin = "after_orthofinder"
 stations = [
-  { label = "Older version, in one step", processes = ["ORTHOFINDER_V2_CAFE"], tag = "OrthoFinder 2.5.5", or = true },
+  { label = "Older version, in one step", processes = ["ORTHOFINDER_V2_CAFE"], tool = "v2.5.5", or = true },
 ]
 
 [[step]]
@@ -108,15 +104,15 @@ input = "Search results"
 zone = "orthogroups"
 
 [[step]]
-label = "Infer orthogroups\nand species tree"
+label = "Build orthogroups\nand species tree"
 processes = ["ORTHOFINDER_PHYLO_CAFE"]
-tag = "OrthoFinder"
+tool = "v3"
 zone = "orthogroups"
 
 [[step]]
 label = "Many species:\nassign the rest"
 processes = ["ORTHOFINDER_ASSIGN_CAFE"]
-tag = "OrthoFinder"
+tool = "v3"
 zone = "orthogroups"
 optional = true
 
@@ -134,7 +130,7 @@ zone = "orthogroups"
 kind = "branch"
 stations = [
   { label = "Annotate orthogroups**", processes = ["OG_ANNOTATION_SUMMARY"] },
-  { label = "GO by chromosome*", processes = ["CHROMO_GO", "SUMMARIZE_CHROMO_GO"], tag = "topGO" },
+  { label = "GO by chromosome*", processes = ["CHROMO_GO", "SUMMARIZE_CHROMO_GO"], tool = "topGO" },
 ]
 
 [[step]]
@@ -142,8 +138,8 @@ zone = "tree"
 [step.side]
 kind = "loop"
 stations = [
-  { label = "Align single-copy genes", processes = ["EXTRACT_SINGLE_COPY", "ALIGN_SINGLE_COPY", "CONCAT_SINGLE_COPY"], tag = "MAFFT", or = true },
-  { label = "Infer and root species tree", processes = ["IQTREE_SPECIES_TREE", "ROOT_TREE"], tag = "IQ-TREE" },
+  { label = "Align single-copy genes", processes = ["ALIGN_SINGLE_COPY", "EXTRACT_SINGLE_COPY", "CONCAT_SINGLE_COPY"], tool = "MAFFT", or = true },
+  { label = "Infer and root species tree", processes = ["IQTREE_SPECIES_TREE", "ROOT_TREE"] },
 ]
 
 [[step]]
@@ -157,8 +153,8 @@ zone = "tree"
 [step.side]
 kind = "loop"
 stations = [
-  { label = "Date tree by likelihood", processes = ["DATE_TREE"], tag = "ape chronos", or = true },
-  { label = "Date tree by least squares", processes = ["LSD2_PREPARE", "DATE_TREE_LSD2", "LSD2_CHECK"], tag = "IQ-TREE LSD2", or = true },
+  { label = "Date tree by likelihood", processes = ["DATE_TREE"], tool = "ape chronos", or = true },
+  { label = "Date tree by least squares", processes = ["DATE_TREE_LSD2", "LSD2_PREPARE", "LSD2_CHECK"], tool = "IQ-TREE", or = true },
 ]
 
 [[step]]
@@ -180,13 +176,11 @@ zone = "cafe"
 [[step]]
 label = "Filter families,\nfit error model"
 processes = ["CAFE_PREP"]
-tag = "CAFE5"
 zone = "cafe"
 
 [[step]]
 label = "Fit k = 1..N\nrate categories"
 processes = ["CAFE_RUN_K"]
-tag = "CAFE5"
 zone = "cafe"
 [step.side]
 kind = "loop"
@@ -197,7 +191,7 @@ notes = ["Too big or variable for the main", "model, so each is fitted alone:", 
 # Grey, though not behind an option: these run only if there are large families
 stations = [
   { label = "Split off large families", processes = ["CAFE_LARGE_FAMILY_COUNTS"] },
-  { label = "Fit each family", processes = ["CAFE_RUN_LARGE"], tag = "CAFE5" },
+  { label = "Fit each family", processes = ["CAFE_RUN_LARGE"] },
   { label = "Merge results", processes = ["MERGE_CAFE_LARGE_RESULTS"] },
 ]
 
@@ -209,7 +203,6 @@ zone = "cafe"
 [[step]]
 label = "Fit Poisson root"
 processes = ["CAFE_RUN_BEST"]
-tag = "CAFE5"
 zone = "cafe"
 
 [[step]]
@@ -228,7 +221,7 @@ zone = "cafe"
 [step.side]
 kind = "branch"
 stations = [
-  { label = "Zero-root sensitivity run", processes = ["CAFE_RUN_ZERO_ROOT", "CAFE_SIG_FAMILIES_ZERO_ROOT"], tag = "CAFE5" },
+  { label = "Zero-root sensitivity run", processes = ["CAFE_RUN_ZERO_ROOT", "CAFE_SIG_FAMILIES_ZERO_ROOT"] },
 ]
 
 [[step]]
@@ -244,13 +237,13 @@ stations = [
 [[step]]
 label = "Plot expansions\nand contractions"
 processes = ["CAFE_PLOT", "CAFE_PLOT_LARGE", "CAFE_NODE_GUIDE"]
-tag = "CafePlotter"
+tool = "CafePlotter"
 zone = "cafe"
 
 [[step]]
 label = "GO enrichment*"
 processes = ["CAFE_GO_RUN", "CAFE_GO_RUN_LARGE", "CAFE_GO_PREP", "CAFE_GO_PREP_LARGE", "EGGNOG_TO_OG_GO"]
-tag = "topGO"
+tool = "topGO"
 line = "optional"
 zone = "cafe"
 

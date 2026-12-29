@@ -31,7 +31,7 @@ SVG = HERE / 'excon_pipeline.svg'
 
 # Geometry and colours of the hand-drawn excon_pipeline.5.svg
 BLACK, GREY, TAG_GREY = '#000000', '#7f7f7f', '#555555'
-WIDTH, MAIN_X, SIDE_X = 490, 172, 265
+WIDTH, MAIN_X, SIDE_X = 516, 198, 291
 LINE_W, R, SIDE_R = 8, 9, 7
 STEP, INPUT_STEP, JOIN_STEP, SIDE_STEP = 56, 50, 30, 42
 LABEL_H, TAG_H = 15, 13
@@ -156,9 +156,18 @@ class Drawing:
 
 
 def tag_of(item):
-    """What runs a station, in brackets: its tool or, for excon's own scripts, its module."""
-    procs = item.get('processes')
-    return f"[{item.get('tag', procs[0])}]" if procs else ''
+    return f"[{', '.join(filter(None, (item['module'], item.get('tool'))))}]" if 'module' in item else ''
+
+
+def name_modules(spec, called):
+    """Give each station the name of its first process's module, as the module file has it:
+    main.nf may include it under another name."""
+    for s in spec['step']:
+        for item in [s] + s.get('side', {}).get('stations', []):
+            if item.get('processes'):
+                name = item['processes'][0]
+                m = name in called and re.search(r'(?m)^process\s+(\w+)', called[name].read_text())
+                item['module'] = m[1] if m else name
 
 
 def side_heights(side):
@@ -339,8 +348,8 @@ def check(spec, y_of, dags):
         problems.append(f'{p} is in pipeline_diagram.toml more than once')
     for s in spec['step']:
         for item in [s] + s.get('side', {}).get('stations', []):
-            if item.get('processes') and not (item.get('label') and item.get('tag', True)):
-                problems.append(f"{item['processes'][0]}: its step needs a label, and a tag that isn't empty")
+            if item.get('processes') and not item.get('label'):
+                problems.append(f"{item['processes'][0]}: its step needs a label")
             if item is s and 'input' in s and s.get('processes'):
                 problems.append(f"{s['input']!r} is an input, so it can't have processes: "
                                 'put them on the step it joins above')
@@ -392,6 +401,7 @@ def main():
     args = ap.parse_args()
 
     spec = tomllib.loads((HERE / 'pipeline_diagram.toml').read_text())
+    name_modules(spec, called_processes(REPO / 'main.nf')[0])
     svg, y_of = draw(spec)
     problems = check(spec, y_of, args.dag)
     if args.check:
