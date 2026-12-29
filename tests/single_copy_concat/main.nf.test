@@ -6,7 +6,8 @@ nextflow_process {
     tag "single_copy"
 
     // ../single_copy/data/alignments: OG1 (all 5 species), OG2 (no SpE), OG3 (SpA, SpD, SpE only),
-    // each 7 columns wide.
+    // each 7 columns wide, with the same sequence for every species.
+    // data/: OG1 and OG2 for SpA-SpD, each 7 columns, with no two species the same over both.
 
     test("Occupancy 0.8 pads the missing species with gaps") {
         when {
@@ -25,6 +26,31 @@ nextflow_process {
             def fasta = path(process.out.alignment[0][1]).text
             assert fasta.contains('>SpE\nMKV1LLW-------\n')
             assert fasta.contains('>SpA\nMKV1LLWMKV2LLW\n')
+            // SpA-SpD have the same sequence in both orthogroups, so IQ-TREE couldn't
+            // tell them apart: the warning names them and suggests OrthoFinder's tree
+            def warning = path(process.out.warnings[0][1]).text
+            assert warning.contains('(14 columns, from 2 orthogroups)')
+            assert warning.contains('\n  - SpA, SpB, SpC, SpD\n')
+            assert warning.contains('at least 4 of the 5, with --iqtree_min_occupancy 0.8')
+            assert warning.contains('lower --iqtree_min_occupancy: 0.7: 2, 0.6: 2, 0.5: 2.')
+            assert warning.contains('remove --iqtree_species_tree')
+        }
+    }
+
+    test("No warning when no two species have the same sequence") {
+        when {
+            process {
+                """
+                input[0] = [ [id: 'test'],
+                             file("${baseDir}/tests/single_copy_concat/data/ortho"),
+                             file("${baseDir}/tests/single_copy_concat/data/alignments") ]
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert path(process.out.partitions[0][1]).readLines() == ['AA, OG1 = 1-7', 'AA, OG2 = 8-14']
+            assert process.out.warnings == []
         }
     }
 }

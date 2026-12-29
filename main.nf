@@ -576,6 +576,9 @@ workflow {
             ALIGN_SINGLE_COPY ( EXTRACT_SINGLE_COPY.out.orthogroups )
 
             CONCAT_SINGLE_COPY ( ch_orthofinder_dir.join(ALIGN_SINGLE_COPY.out.alignments) )
+            // Species with identical sequences end up on zero-length branches, which CAFE5
+            // can't use: say so now, rather than only when PRUNE_TREE or CAFE_PREP stops
+            CONCAT_SINGLE_COPY.out.warnings.subscribe { _meta, f -> log.warn(f.text.trim()) }
 
             // A partition file from a previous run carries that run's per-partition
             // models, so ModelFinder does not have to be repeated.
