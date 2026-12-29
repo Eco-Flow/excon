@@ -115,7 +115,7 @@ def dag_edges(path):
 
 class Drawing:
     def __init__(self):
-        self.boxes, self.lines, self.marks, self.text = [], [], [], []
+        self.zones, self.boxes, self.lines, self.marks, self.text = [], [], [], [], []
         self.y_of = {}          # process: y of its station
 
     def line(self, points, colour):
@@ -149,16 +149,16 @@ class Drawing:
         if tag:
             self.write(x, base + len(lines) * LABEL_H - 1, tag, 'tag', anchor)
 
-    def box(self, x, y, right, bottom, colour):
-        self.boxes.append(f'<rect fill="{colour}" fill-opacity="0.14" x="{x:g}" y="{y:g}" '
-                          f'width="{right - x:g}" height="{bottom - y:g}"/>')
+    def rect(self, x, y, right, bottom, colour):
+        """A pale box, on white so that one inside another keeps its own colour."""
+        at = f'x="{x:g}" y="{y:g}" width="{right - x:g}" height="{bottom - y:g}"'
+        return [f'<rect fill="white" {at}/>', f'<rect fill="{colour}" fill-opacity="0.14" {at}/>']
 
 
 def tag_of(item):
-    if 'tag' in item:
-        return item['tag']
+    """What runs a station, in brackets: its tool or, for excon's own scripts, its module."""
     procs = item.get('processes')
-    return f'[{procs[0]}]' if procs else ''
+    return f"[{item.get('tag', procs[0])}]" if procs else ''
 
 
 def side_heights(side):
@@ -179,7 +179,7 @@ def side_heights(side):
 def layout(spec):
     """Give every step a y: evenly spaced, moved down where side branches would overlap."""
     steps, y, side_free = spec['step'], 25, 0
-    ends = {}
+    ends, zone_top = {}, 0
     for i, s in enumerate(steps):
         if i:
             prev = steps[i - 1]
@@ -190,8 +190,10 @@ def layout(spec):
             else:
                 y += STEP
             y += LABEL_H * max(0, s.get('label', '').count('\n'))
-            if s.get('zone') != prev.get('zone'):           # room for the box's title
-                y += 24
+            if s.get('zone') != prev.get('zone'):           # clear of what is above, title too
+                zone_top = max(prev['y'] + 24, side_free) + 34
+                y = max(y, zone_top + 38 + 7 * s.get('label', '').count('\n'))
+                side_free = max(side_free, zone_top)
         if s.get('id') in ends:                          # a loop comes back here
             y = max(y, ends[s['id']])
             side_free = max(side_free, y + 14)
@@ -217,7 +219,7 @@ def layout(spec):
                     if is_station(s):                    # the alternative, halfway down
                         y = max(y, (start + bottom) / 2)
                 side_free = bottom + 14
-        s['y'] = y
+        s['y'], s['top'], s['bottom'] = y, zone_top, max(y + 24, side_free if side else 0)
         if side and 'end' in side:
             y = max(y, side['end'] - (STEP - 34))
     by_id = {s['id']: s for s in steps if 'id' in s}
@@ -227,7 +229,7 @@ def layout(spec):
 
 
 def is_station(s):
-    return 'input' not in s and bool(s.get('processes') or s.get('station'))
+    return bool(s.get('processes'))
 
 
 def draw_side(d, s):
@@ -244,8 +246,9 @@ def draw_side(d, s):
     if 'title' in side:
         box_top = top - (22 if side['kind'] == 'branch' else 10)
         box_bottom = bottom + (18 if side['kind'] == 'branch' else 10)
-        d.box(BOX_X, box_top, BOX_RIGHT, box_bottom, side['colour'])
-        d.write(BOX_RIGHT - 2, box_top - 5, side['title'], 'title', 'end')
+        right = BOX_RIGHT - (8 if s.get('zone') else 0)
+        d.boxes += d.rect(BOX_X, box_top, right, box_bottom, side['colour'])
+        d.write(right - 2, box_top - 5, side['title'], 'title', 'end')
     for st, y in zip(side['stations'], ys):
         if st.get('end'):
             d.write(SIDE_X + 14, y + 5, st['label'])
@@ -273,22 +276,21 @@ def draw(spec):
         y = s['y']
         if 'side' in s:
             draw_side(d, s)
-        if s.get('start'):
-            d.arrow(MAIN_X, y - R - 2, 'down', BLACK)
+        if 'start' in s:
+            d.arrow(MAIN_X, y, 'down', BLACK)
+            d.write(MAIN_X - 18, y, s['start'], anchor='end')
         if 'input' in s:
             d.line([(34, y), (MAIN_X, y)], GREY)
             d.arrow(22, y, 'right', GREY)
-            d.label(8, y + 14 + (7 * s['input'].count('\n')) + (6 if tag_of(s) else 0),
-                    {**s, 'label': s['input']})
-            if s.get('processes'):
-                d.station(MAIN_X - 60, y, SIDE_R, BLACK, s['processes'])
+            d.label(10, y + 17 + 7 * s['input'].count('\n'), {'label': s['input']})
         elif is_station(s):
             d.station(MAIN_X, y, R, GREY if s.get('optional') else BLACK, s.get('processes', ()))
             d.label(MAIN_X - 18, y, s, 'end')
     for name, zone in spec.get('zones', {}).items():
-        inside = [s['y'] for s in steps if s.get('zone') == name]
-        d.box(4, inside[0] - 26, MAIN_X + 16, inside[-1] + 24, zone['colour'])
-        d.write(6, inside[0] - 31, zone['title'], 'title')
+        inside = [s for s in steps if s.get('zone') == name]
+        top, bottom = inside[0]['top'], max(s['bottom'] for s in inside)
+        d.zones += d.rect(4, top, BOX_RIGHT, bottom, zone['colour'])
+        d.write(6, top - 5, zone['title'], 'title')
     # legend
     for i, (text, colour) in enumerate((('CORE CODE', BLACK), ('OPTIONAL', GREY))):
         y = 40 + 21 * i
@@ -297,7 +299,7 @@ def draw(spec):
     d.write(SIDE_X + 60, 84, '* needs eggNOG or GO files', 'note')
     d.write(SIDE_X + 60, 99, '** needs eggNOG', 'note')
 
-    height = steps[-1]['y'] + 32
+    height = max(s['bottom'] for s in steps) + 8
     # grey under black, so a branch never cuts into the main line
     lines = [x for c, x in sorted(d.lines, key=lambda cx: cx[0] == BLACK)]
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
@@ -315,7 +317,7 @@ text {{ font-family: Helvetica, Arial, sans-serif; }}
 .note {{ font-size: 11px; }}
 </style>
 <rect fill="white" width="{WIDTH}" height="{height:g}"/>
-''' + '\n'.join(d.boxes + lines + d.marks + d.text) + '\n</svg>\n'
+''' + '\n'.join(d.zones + d.boxes + lines + d.marks + d.text) + '\n</svg>\n'
     return svg, d.y_of
 
 
@@ -335,6 +337,13 @@ def check(spec, y_of, dags):
         problems.append(f'{p} is on the diagram but the pipeline never calls it')
     for p in sorted({p for p in drawn if drawn.count(p) > 1 or p in hidden}):
         problems.append(f'{p} is in pipeline_diagram.toml more than once')
+    for s in spec['step']:
+        for item in [s] + s.get('side', {}).get('stations', []):
+            if item.get('processes') and not (item.get('label') and item.get('tag', True)):
+                problems.append(f"{item['processes'][0]}: its step needs a label, and a tag that isn't empty")
+            if item is s and 'input' in s and s.get('processes'):
+                problems.append(f"{s['input']!r} is an input, so it can't have processes: "
+                                'put them on the step it joins above')
     seen, edges = set(), direct_edges(REPO / 'main.nf', called)
     for path in dags:
         names, e = dag_edges(path)
