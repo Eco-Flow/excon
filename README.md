@@ -21,7 +21,7 @@ It works with any set of species that have a genome (fasta) and annotation (gff)
 
 The general pipeline logic is as follows:
 
-<img width="398" alt="image" src="docs/images/excon_pipeline.5.svg" align="right" />
+<img width="398" alt="The steps of the excon pipeline, top to bottom" src="docs/images/excon_pipeline.svg" align="right" />
 
 * Downloads genome and annotation files from NCBI `[NCBIGENOMEDOWNLOAD]`, or you provide your own.
 * Or starts from proteomes you provide, one protein per gene `[PREPARE_PROTEINS]` (see `--input_proteins`).
