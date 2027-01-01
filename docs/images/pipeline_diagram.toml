@@ -1,0 +1,303 @@
+# The steps on the pipeline diagram, top to bottom. pipeline_diagram.py draws it:
+#
+#   python3 docs/images/pipeline_diagram.py          # writes the SVGs
+#   python3 docs/images/pipeline_diagram.py --check  # is every process here, and the SVGs current?
+#
+# [[step]] is something on the main line:
+#   label      its name ("\n" starts a new line); a station is drawn if it has `processes`
+#              Say what the step does, not what runs it: "Assembly contiguity", not "QUAST"
+#   processes  the main.nf processes it stands for (--check wants each exactly once)
+#              The first one's module is drawn in brackets under the label, so put the one
+#              that does the main work first
+#   tool       added after the module's name where that doesn't say what runs, or which version
+#   notes      short lines under that, for what the label can't say: when to use the step, or
+#              what it needs
+#   start      the input at the top of the main line
+#   optional   true: grey station, only run with an option
+#   input      an alternative input, joining the main line from the left. Inputs are arrows,
+#              never stations: a process that reads one goes on the step it joins above
+#   line       "optional": the main line is grey from the previous step to here
+#   zone       a coloured box behind consecutive steps with the same zone, and their branches
+#   column     true: the two-column version starts its second column here (a new zone)
+# [step.side] is a branch to the right of it:
+#   kind       "branch" ends there; "loop" leaves above the step and rejoins the main line at
+#              `rejoin` (the `id` of a later step; default: just below this step)
+#   attach     for a branch, which of its stations the step's line runs to (default 0, the first)
+#   x          for a loop, where its line runs (default: with the other branches)
+#   box        the coloured box ([boxes.NAME]) it is drawn in; branches of nearby steps can share one
+#   stations   label, processes, tool, notes as above; `or = true` writes OR above it, or
+#              `or = "some text"` that text; `input` is an alternative input from the right
+# [step.bypass] is a line that skips steps: it leaves above this step and joins the station
+# whose `id` is `rejoin`, with a label and notes beside it
+
+[zones.orthogroups]
+title = "ORTHOGROUPS"
+colour = "#2f7fd0"
+
+[zones.tree]
+title = "SPECIES TREE"
+colour = "#8250c4"
+
+[zones.cafe]
+title = "CAFE"
+colour = "#c63a3a"
+
+[boxes.qc]
+title = "QUALITY CONTROL"
+colour = "#47b973"
+
+[boxes.annotation]
+title = "FUNCTIONAL ANNOTATION"
+colour = "#000000"
+
+[boxes.large]
+title = "LARGE FAMILIES"
+colour = "#ffb380"
+
+[[step]]
+start = "Input CSV"
+
+[[step]]
+label = "Download genomes"
+processes = ["NCBIGENOMEDOWNLOAD"]
+
+[[step]]
+input = "Local fasta + gff"
+
+[[step]]
+label = "Decompress files"
+processes = ["GUNZIP"]
+
+[[step]]
+label = "Keep longest isoform"
+processes = ["AGAT_SPKEEPLONGESTISOFORM"]
+[step.side]
+kind = "branch"
+box = "qc"
+stations = [
+  { label = "Annotation statistics", processes = ["AGAT_SPSTATISTICS"] },
+  { label = "Assembly contiguity", processes = ["QUAST"] },
+]
+
+[[step]]
+label = "Extract proteins"
+processes = ["GFFREAD"]
+[step.side]
+kind = "branch"
+box = "qc"
+stations = [
+  { label = "Gene completeness", processes = ["BUSCO_BUSCO"] },
+]
+
+[[step]]
+input = "Input proteomes CSV"
+
+[[step]]
+label = "Clean gene names\nand stop codons"
+processes = ["RENAME_FASTA", "PREPARE_PROTEINS"]
+
+[[step]]
+[step.side]
+kind = "branch"
+attach = 1
+box = "annotation"
+stations = [
+  { label = "Download database", processes = ["EGGNOG_DOWNLOAD"], input = "or your own database" },
+  { label = "Annotate proteins", processes = ["EGGNOGMAPPER"], notes = ["gives descriptions, Pfam domains,", "KEGG pathways and GO terms"] },
+  { label = "Extract GO terms", processes = ["EGGNOG_TO_GO"], input = "or your own GO files" },
+  { label = "GO terms, for GO enrichment", end = true },
+]
+
+[[step]]
+zone = "orthogroups"
+[step.side]
+kind = "loop"
+rejoin = "after_orthofinder"
+x = 362
+stations = [
+  { label = "Older version", processes = ["ORTHOFINDER_V2_CAFE"], tool = "v2.5.5", or = true },
+]
+
+[[step]]
+label = "All-vs-all search"
+processes = ["ORTHOFINDER_BLAST_CAFE"]
+tool = "v3"
+zone = "orthogroups"
+[step.bypass]
+rejoin = "assign"
+label = "Other species"
+notes = ["with a core set, only", "the core is searched"]
+
+[[step]]
+input = "Search results"
+zone = "orthogroups"
+
+[[step]]
+label = "Build orthogroups\nand species tree"
+processes = ["ORTHOFINDER_PHYLO_CAFE"]
+tool = "v3"
+zone = "orthogroups"
+
+[[step]]
+id = "assign"
+label = "Assign the\nother species"
+processes = ["ORTHOFINDER_ASSIGN_CAFE"]
+tool = "v3"
+zone = "orthogroups"
+optional = true
+
+[[step]]
+id = "after_orthofinder"
+zone = "orthogroups"
+
+[[step]]
+input = "OrthoFinder results"
+zone = "orthogroups"
+
+[[step]]
+zone = "orthogroups"
+[step.side]
+kind = "branch"
+stations = [
+  { label = "Describe each orthogroup", processes = ["OG_ANNOTATION_SUMMARY"], notes = ["needs eggNOG annotations"] },
+  { label = "GO enrichment by chromosome", processes = ["CHROMO_GO", "SUMMARIZE_CHROMO_GO"], tool = "topGO", notes = ["functions over-represented on", "each chromosome; needs GO terms"] },
+]
+
+[[step]]
+column = true
+label = "Use OrthoFinder's\nspecies tree"
+notes = ["the default"]
+zone = "tree"
+[step.side]
+kind = "loop"
+stations = [
+  { label = "Align single-copy genes", processes = ["ALIGN_SINGLE_COPY", "EXTRACT_SINGLE_COPY", "CONCAT_SINGLE_COPY"], tool = "MAFFT", or = "OR build one with IQ-TREE:", notes = ["genes with one copy per species"] },
+  { label = "Infer and root the tree", processes = ["IQTREE_SPECIES_TREE", "ROOT_TREE"] },
+]
+
+[[step]]
+input = "Precomputed tree\n+ orthogroups"
+notes = ["not rescaled if already dated"]
+zone = "tree"
+
+[[step]]
+label = "Rescale tree"
+processes = ["RESCALE_TREE"]
+notes = ["the default: no dates needed,", "but λ has no time unit"]
+zone = "tree"
+[step.side]
+kind = "loop"
+stations = [
+  { label = "Date any tree", processes = ["DATE_TREE"], tool = "ape chronos", or = "OR, with known node ages:", notes = ["λ is then per million years"] },
+  { label = "Date the IQ-TREE tree", processes = ["DATE_TREE_LSD2", "LSD2_PREPARE", "LSD2_CHECK"], tool = "IQ-TREE", or = true, notes = ["λ is then per million years"] },
+]
+
+[[step]]
+label = "Keep one clade\nor chosen species"
+processes = ["PRUNE_TREE"]
+notes = ["to study gains and losses", "within one group"]
+zone = "tree"
+optional = true
+
+[[step]]
+label = "Remove transposable\nelement families"
+processes = ["TE_FAMILY_FILTER"]
+notes = ["found by their eggNOG", "annotations"]
+zone = "cafe"
+optional = true
+
+[[step]]
+input = "Earlier CAFE estimates"
+notes = ["λ, α or error model from another", "run, used instead of estimating"]
+zone = "cafe"
+
+[[step]]
+label = "Count genes,\nfit error model"
+processes = ["CAFE_PREP"]
+notes = ["drops families in one species,", "sets aside very large ones"]
+zone = "cafe"
+
+[[step]]
+label = "Fit k = 1..N\nrate categories"
+processes = ["CAFE_RUN_K"]
+notes = ["k: how many speeds of", "change families can have"]
+zone = "cafe"
+[step.side]
+kind = "loop"
+rejoin = "large_rejoins"
+box = "large"
+# Grey, though not behind an option: these run only if there are large families
+stations = [
+  { label = "Split off large families", processes = ["CAFE_LARGE_FAMILY_COUNTS"], notes = ["too big or too variable", "for the main model"] },
+  { label = "Fit each one alone", processes = ["CAFE_RUN_LARGE"], notes = ["λ fixed to the main estimate", "(or its own λ)"] },
+  { label = "Merge results", processes = ["MERGE_CAFE_LARGE_RESULTS"] },
+]
+
+[[step]]
+label = "Select best k"
+processes = ["CAFE_SELECT_K"]
+zone = "cafe"
+
+[[step]]
+label = "Fit Poisson root"
+processes = ["CAFE_RUN_BEST"]
+notes = ["another model of family", "sizes at the root"]
+zone = "cafe"
+
+[[step]]
+label = "Compare models"
+notes = ["uniform or Poisson root, by AIC"]
+processes = ["CAFE_MODEL_COMPARE", "CAFE_MODEL_PARAMETERS"]
+zone = "cafe"
+
+[[step]]
+id = "large_rejoins"
+zone = "cafe"
+
+[[step]]
+zone = "cafe"
+[step.side]
+kind = "branch"
+stations = [
+  { label = "Fit families absent at root", processes = ["CAFE_RUN_ZERO_ROOT", "CAFE_SIG_FAMILIES_ZERO_ROOT"], notes = ["for lineage-specific families, which", "the main model leaves out; results", "are kept separate"] },
+]
+
+[[step]]
+label = "Report family status"
+processes = ["CAFE_FAMILY_STATUS"]
+notes = ["fitted, or left out and why"]
+zone = "cafe"
+
+[[step]]
+label = "List significant\nfamilies"
+processes = ["CAFE_SIG_FAMILIES", "CAFE_SIG_FAMILIES_LARGE", "COMBINE_CAFE_SIG_FAMILIES"]
+zone = "cafe"
+[step.side]
+kind = "branch"
+stations = [
+  { label = "KEGG enrichment", processes = ["CAFE_KEGG_ENRICHMENT"], notes = ["needs eggNOG annotations"] },
+]
+
+[[step]]
+label = "Plot expansions\nand contractions"
+processes = ["CAFE_PLOT", "CAFE_PLOT_LARGE", "CAFE_NODE_GUIDE"]
+tool = "CafePlotter"
+zone = "cafe"
+
+[[step]]
+label = "GO enrichment"
+notes = ["needs GO terms"]
+processes = ["CAFE_GO_RUN", "CAFE_GO_RUN_LARGE", "CAFE_GO_PREP", "CAFE_GO_PREP_LARGE", "EGGNOG_TO_OG_GO"]
+tool = "topGO"
+line = "optional"
+zone = "cafe"
+
+[[step]]
+label = "Plot GO enrichment"
+processes = ["PLOT_CAFE_GO", "PLOT_CAFE_GO_LARGE", "SUMMARIZE_CAFE_GO", "SUMMARIZE_CAFE_GO_LARGE", "CAFE_PLOT_ALTVIZ"]
+line = "optional"
+zone = "cafe"
+
+# Processes left off the diagram on purpose, and why
+[not_shown]
+ORTHOFINDER_SUMMARY = "only publishes files; it runs nothing"
