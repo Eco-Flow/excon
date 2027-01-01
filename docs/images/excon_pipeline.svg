@@ -5,6 +5,7 @@
 <style>
 text { font-family: Helvetica, Arial, sans-serif; }
 .line { fill: none; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.continues { fill: none; stroke: #000000; stroke-width: 8; stroke-linecap: round; stroke-dasharray: 0 14; }
 .station { fill: white; stroke-width: 3; }
 .arrow { stroke-width: 4; stroke-linejoin: round; }
 .label { font-size: 14px; }

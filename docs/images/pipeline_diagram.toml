@@ -1,7 +1,7 @@
 # The steps on the pipeline diagram, top to bottom. pipeline_diagram.py draws it:
 #
-#   python3 docs/images/pipeline_diagram.py          # writes excon_pipeline.svg
-#   python3 docs/images/pipeline_diagram.py --check  # is every process here, and the SVG current?
+#   python3 docs/images/pipeline_diagram.py          # writes the SVGs
+#   python3 docs/images/pipeline_diagram.py --check  # is every process here, and the SVGs current?
 #
 # [[step]] is something on the main line:
 #   label      its name ("\n" starts a new line); a station is drawn if it has `processes`
@@ -18,6 +18,7 @@
 #              never stations: a process that reads one goes on the step it joins above
 #   line       "optional": the main line is grey from the previous step to here
 #   zone       a coloured box behind consecutive steps with the same zone, and their branches
+#   column     true: the two-column version starts its second column here (a new zone)
 # [step.side] is a branch to the right of it:
 #   kind       "branch" ends there; "loop" leaves above the step and rejoins the main line at
 #              `rejoin` (the `id` of a later step; default: just below this step)
@@ -163,6 +164,7 @@ stations = [
 ]
 
 [[step]]
+column = true
 label = "Use OrthoFinder's\nspecies tree"
 notes = ["the default"]
 zone = "tree"

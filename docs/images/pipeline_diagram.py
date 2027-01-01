@@ -2,11 +2,13 @@
 """
 Draw the pipeline diagram from pipeline_diagram.toml, and check it against the code.
 
-    pipeline_diagram.py                 write excon_pipeline.svg
-    pipeline_diagram.py --pdf FILE      also write a PDF (needs rsvg-convert, Inkscape or Chrome)
+    pipeline_diagram.py                 write excon_pipeline.svg, and the same in two columns,
+                                        excon_pipeline_2_columns.svg
+    pipeline_diagram.py --pdf FILE      also write a PDF (needs rsvg-convert, Inkscape or Chrome);
+                                        --pdf-columns FILE for the two-column one
     pipeline_diagram.py --check         fail if a process main.nf calls is missing from the
                                         diagram, if the diagram has one it doesn't call, if a step
-                                        is drawn above one it reads .out from, or if the SVG
+                                        is drawn above one it reads .out from, or if an SVG
                                         is out of date
     pipeline_diagram.py --dag DAG.mmd   check the order against Nextflow's DAG too, which sees
                                         connections made through channels.
@@ -16,6 +18,7 @@ Draw the pipeline diagram from pipeline_diagram.toml, and check it against the c
 Standard library only (Python 3.11 or later, for tomllib).
 """
 import argparse
+import copy
 import re
 import shutil
 import subprocess
@@ -28,6 +31,7 @@ from xml.sax.saxutils import escape
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 SVG = HERE / 'excon_pipeline.svg'
+SVG_COLUMNS = HERE / 'excon_pipeline_2_columns.svg'
 
 # Geometry and colours of the hand-drawn excon_pipeline.5.svg
 BLACK, GREY, TAG_GREY = '#000000', '#7f7f7f', '#555555'
@@ -36,6 +40,7 @@ LINE_W, R, SIDE_R = 8, 9, 7
 STEP, INPUT_STEP, JOIN_STEP, SIDE_STEP = 56, 50, 30, 42      # the least; more for long labels
 LABEL_H, TAG_H, NOTE_H, OR_H = 15, 13, 13, 16
 BOX_X, BOX_RIGHT = SIDE_X - 35, WIDTH - 4
+COLUMN_GAP, COLUMN_TOP = 44, 54           # the dotted line runs in these
 
 
 # ---------------------------------------------------------------- the code
@@ -120,10 +125,10 @@ class Drawing:
 
     def line(self, points, colour):
         d = 'M ' + ' L '.join(f'{x:g},{y:g}' for x, y in points)
-        self.lines.append((colour, f'<path class="line" stroke="{colour}" d="{d}"/>'))
+        self.lines.append((min(y for _, y in points), colour, f'<path class="line" stroke="{colour}" d="{d}"/>'))
 
     def station(self, x, y, r, colour, processes=()):
-        self.marks.append(f'<circle class="station" stroke="{colour}" cx="{x:g}" cy="{y:g}" r="{r}"/>')
+        self.marks.append((y, f'<circle class="station" stroke="{colour}" cx="{x:g}" cy="{y:g}" r="{r}"/>'))
         for p in processes:
             self.y_of[p] = y
 
@@ -133,10 +138,10 @@ class Drawing:
         a = (x + 11 * dx + 6 * dy, y + 11 * dy + 6 * dx)
         b = (x + 11 * dx - 6 * dy, y + 11 * dy - 6 * dx)
         pts = ' '.join(f'{px:g},{py:g}' for px, py in ((x, y), a, b))
-        self.marks.append(f'<polygon class="arrow" fill="{colour}" stroke="{colour}" points="{pts}"/>')
+        self.marks.append((y, f'<polygon class="arrow" fill="{colour}" stroke="{colour}" points="{pts}"/>'))
 
     def write(self, x, y, text, cls='label', anchor='start'):
-        self.text.append(f'<text class="{cls}" x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(text)}</text>')
+        self.text.append((y, f'<text class="{cls}" x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(text)}</text>'))
 
     def label(self, x, y, item, anchor='start'):
         """A label with its tag and notes under it, centred on y."""
@@ -154,7 +159,7 @@ class Drawing:
     def rect(self, x, y, right, bottom, colour):
         """A pale box, on white so that one inside another keeps its own colour."""
         at = f'x="{x:g}" y="{y:g}" width="{right - x:g}" height="{bottom - y:g}"'
-        return [f'<rect fill="white" {at}/>', f'<rect fill="{colour}" fill-opacity="0.14" {at}/>']
+        return [(y, f'<rect fill="white" {at}/>'), (y, f'<rect fill="{colour}" fill-opacity="0.14" {at}/>')]
 
 
 def tag_of(item):
@@ -282,11 +287,19 @@ def draw_bypass(d, bypass, top, bottom):
         d.write(BYPASS_X + 14, y + 16 + 14 * i, note, 'note')
 
 
-def draw(spec):
+def draw(spec, columns=False):
+    """The SVG, and the y of each process. With columns, the step with `column = true` starts
+    a second one."""
+    spec = copy.deepcopy(spec)               # layout() writes positions into it
     layout(spec)
     d, steps = Drawing(), spec['step']
     # the main line, black until a step says otherwise
     for a, b in zip(steps, steps[1:]):
+        if columns and b.get('column'):                  # cut here, just outside the boxes
+            cut, resume = a['bottom'] + 6, b['top'] - 6
+            d.line([(MAIN_X, a['y']), (MAIN_X, cut)], BLACK)
+            d.line([(MAIN_X, resume), (MAIN_X, b['y'])], BLACK)
+            continue
         d.line([(MAIN_X, a['y']), (MAIN_X, b['y'])], GREY if b.get('line') == 'optional' else BLACK)
     for s in steps:
         y = s['y']
@@ -324,16 +337,29 @@ def draw(spec):
         d.line([(SIDE_X + 60, y), (SIDE_X + 87, y)], colour)
         d.write(SIDE_X + 98, y + 5, text)
 
-    page_h = max(s['bottom'] for s in steps) + 8
+    page_w, page_h = WIDTH, max(s['bottom'] for s in steps) + 8
     # grey under black, so a branch never cuts into the main line
-    lines = [x for c, x in sorted(d.lines, key=lambda cx: cx[0] == BLACK)]
+    lines = [(y, x) for y, c, x in sorted(d.lines, key=lambda line: line[1] == BLACK)]
+    drawn = d.zones + d.boxes + lines + d.marks + d.text
+    if columns:
+        split, right, up = (cut + resume) / 2 - 8, WIDTH + COLUMN_GAP, resume - COLUMN_TOP
+        page_w, page_h = right + WIDTH, max(cut + 40, page_h - up)
+        # dotted, from the foot of the first column to the head of the second
+        points = [(MAIN_X, cut + 14), (MAIN_X, cut + 28), (WIDTH + COLUMN_GAP / 2, cut + 28),
+                  (WIDTH + COLUMN_GAP / 2, 12), (right + MAIN_X, 12), (right + MAIN_X, COLUMN_TOP - 14)]
+        dotted = '<path class="continues" d="M ' + ' L '.join(f'{x:g},{y:g}' for x, y in points) + '"/>'
+        body = ([x for y, x in drawn if y < split] + [dotted, f'<g transform="translate({right:g},{-up:g})">']
+                + [x for y, x in drawn if y >= split] + ['</g>'])
+    else:
+        body = [x for _, x in drawn]
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
 <!-- Generated by pipeline_diagram.py from pipeline_diagram.toml: edit those, not this file -->
-<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{page_h:g}" viewBox="0 0 {WIDTH} {page_h:g}">
+<svg xmlns="http://www.w3.org/2000/svg" width="{page_w}" height="{page_h:g}" viewBox="0 0 {page_w} {page_h:g}">
 <title>excon pipeline</title>
 <style>
 text {{ font-family: Helvetica, Arial, sans-serif; }}
 .line {{ fill: none; stroke-width: {LINE_W}; stroke-linecap: round; stroke-linejoin: round; }}
+.continues {{ fill: none; stroke: {BLACK}; stroke-width: {LINE_W}; stroke-linecap: round; stroke-dasharray: 0 14; }}
 .station {{ fill: white; stroke-width: 3; }}
 .arrow {{ stroke-width: 4; stroke-linejoin: round; }}
 .label {{ font-size: 14px; }}
@@ -341,8 +367,8 @@ text {{ font-family: Helvetica, Arial, sans-serif; }}
 .tag {{ font-size: 10px; fill: {TAG_GREY}; }}
 .note {{ font-size: 11px; font-style: italic; }}
 </style>
-<rect fill="white" width="{WIDTH}" height="{page_h:g}"/>
-''' + '\n'.join(d.zones + d.boxes + lines + d.marks + d.text) + '\n</svg>\n'
+<rect fill="white" width="{page_w}" height="{page_h:g}"/>
+''' + '\n'.join(body) + '\n</svg>\n'
     return svg, d.y_of
 
 
@@ -414,21 +440,26 @@ def main():
     ap.add_argument('--check', action='store_true', help='check only; write nothing')
     ap.add_argument('--dag', action='append', type=Path, default=[], help='a Nextflow Mermaid DAG to check against')
     ap.add_argument('--pdf', type=Path, help='also write a PDF')
+    ap.add_argument('--pdf-columns', type=Path, help='the same, of the two-column version')
     args = ap.parse_args()
 
     spec = tomllib.loads((HERE / 'pipeline_diagram.toml').read_text())
     name_modules(spec, called_processes(REPO / 'main.nf')[0])
     svg, y_of = draw(spec)
+    svgs = {SVG: svg, SVG_COLUMNS: draw(spec, columns=True)[0]}
     problems = check(spec, y_of, args.dag)
     if args.check:
-        if not SVG.exists() or SVG.read_text() != svg:
-            problems.append(f'{SVG.name} is out of date: run python3 docs/images/pipeline_diagram.py')
+        for path, svg in svgs.items():
+            if not path.exists() or path.read_text() != svg:
+                problems.append(f'{path.name} is out of date: run python3 docs/images/pipeline_diagram.py')
     else:
-        SVG.write_text(svg)
-        print(f'wrote {SVG}')
-        if args.pdf:
-            write_pdf(SVG, args.pdf)
-            print(f'wrote {args.pdf}')
+        for path, svg in svgs.items():
+            path.write_text(svg)
+            print(f'wrote {path}')
+        for path, pdf in ((SVG, args.pdf), (SVG_COLUMNS, args.pdf_columns)):
+            if pdf:
+                write_pdf(path, pdf)
+                print(f'wrote {pdf}')
     for p in problems:
         print(f'ERROR: {p}', file=sys.stderr)
     sys.exit(bool(problems))
