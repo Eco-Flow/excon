@@ -30,6 +30,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      update_snapshot:
+        description: "Rewrite the snapshots (nf-test --update-snapshot) and upload them as artifacts, instead of checking them"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -42,6 +47,8 @@ env:
   NXF_SINGULARITY_CACHEDIR: ${{ github.workspace }}/.singularity
   # Pull requests and pushes: only the related tests. Releases / manual runs: all.
   NFT_CHANGED: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '--changed-since HEAD^' || '' }}
+  # Manual runs with update_snapshot rewrite the snapshots rather than checking them
+  NFT_MODE: ${{ inputs.update_snapshot && '--update-snapshot' || '--ci' }}
 
 jobs:
   nf-test-changes:
@@ -127,6 +134,32 @@ jobs:
         with:
           apptainer-version: 1.5.5
 
+      - name: Download Nextflow's plugins, retrying
+        # Each test starts Nextflow, which downloads its plugins (nf-schema and others)
+        # on first use, and a failed download fails that test. A launch with --help
+        # fetches them all into ~/.nextflow without running anything, so do that first.
+        run: |
+          for i in 1 2 3 4 5; do
+            nextflow -q run main.nf -profile test,${{ matrix.profile }} --help > /dev/null && exit 0
+            echo "Attempt $i failed; retrying in 30 s"
+            sleep 30
+          done
+          echo "::warning::Could not download Nextflow's plugins; each test will try again."
+
+      - name: Download the Singularity images, retrying
+        if: matrix.profile == 'singularity'
+        # Image downloads (quay.io, depot.galaxyproject.org) sometimes break off and
+        # fail whichever test needed the image. utils/pull_singularity_images.sh fetches
+        # every image the pipeline uses into the cache, under the names Nextflow looks
+        # for, and a re-run fetches only those still missing.
+        run: |
+          for i in 1 2 3; do
+            utils/pull_singularity_images.sh "$NXF_SINGULARITY_CACHEDIR" && exit 0
+            echo "Attempt $i left images missing; retrying in 30 s"
+            sleep 30
+          done
+          echo "::warning::Some Singularity images could not be downloaded; the tests will try again."
+
       - name: Run nf-test
         id: run_nf_test
         continue-on-error: ${{ matrix.NXF_VER == 'latest-everything' }}
@@ -135,7 +168,7 @@ jobs:
           # shellcheck disable=SC2086  # NFT_CHANGED is empty or two words, unquoted on purpose
           nf-test test \
             --profile=+${{ matrix.profile }} \
-            --ci \
+            $NFT_MODE \
             $NFT_CHANGED \
             --verbose \
             --tap=test.tap \
@@ -144,8 +177,9 @@ jobs:
       - name: Offline image names match Nextflow's
         # utils/pull_singularity_images.sh re-creates Nextflow's file naming for
         # cached Singularity images (for offline use, docs/offline.md). Every image
-        # Nextflow cached in this job must have a name the script would give it,
-        # or offline runs would look for files the script never wrote.
+        # in the cache after the tests must have a name the script gives it: the
+        # script filled the cache first, so if Nextflow names an image differently
+        # it pulls its own copy under that name, and the check below fails.
         if: matrix.profile == 'singularity'
         run: |
           shopt -s nullglob
@@ -192,6 +226,14 @@ jobs:
           name: pipeline-info-${{ matrix.profile }}-${{ matrix.NXF_VER }}-${{ matrix.shard }}
           path: .nf-test/tests/*/output/pipeline_info/
           if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the rewritten snapshots
+        if: ${{ always() && inputs.update_snapshot }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-${{ matrix.profile }}-${{ matrix.NXF_VER }}-${{ matrix.shard }}
+          path: tests/**/*.snap
           retention-days: 14
 
       - name: Upload logs and snapshot on failure

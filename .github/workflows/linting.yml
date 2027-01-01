@@ -49,6 +49,10 @@ jobs:
           print("nextflow_schema.json: OK")
           PY
 
+      - name: Pipeline diagram matches main.nf
+        # Every process is on it, and the SVG is up to date with pipeline_diagram.toml
+        run: python3 docs/images/pipeline_diagram.py --check
+
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
         with:

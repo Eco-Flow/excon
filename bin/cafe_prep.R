@@ -20,10 +20,35 @@
 
 library(ape)
 library(data.table)
+# R cuts error messages at 1000 characters by default, which can lose the lists of
+# tip names in them
+options(warning.length = 8170)
+
+# The branches of a tree of length zero or less (or missing), for an error: CAFE5
+# rejects them. From --iqtree_species_tree they mean species with identical sequences
+# in the supermatrix, which CONCAT_SINGLE_COPY warns about with the details.
+describe_bad_branches <- function(tr) {
+  bad   <- !is.finite(tr$edge.length) | tr$edge.length <= 0
+  node  <- tr$edge[bad, 2]
+  tips  <- sub("\\.clean$", "", tr$tip.label[node[node <= Ntip(tr)]])
+  n_int <- sum(node > Ntip(tr))
+  where <- c(if (length(tips)) paste("the branches to", paste(tips, collapse = ", ")),
+             if (n_int) paste(n_int, if (n_int == 1) "internal branch" else "internal branches"))
+  paste0(sum(bad), if (sum(bad) == 1) " branch" else " branches",
+         " of length zero or less (or missing), which CAFE5 can't use: ",
+         paste(where, collapse = ", and "), ".\n",
+         "With --iqtree_species_tree, this usually means IQ-TREE found identical sequences ",
+         "for these species in its supermatrix: see the warning from CONCAT_SINGLE_COPY ",
+         "earlier in the log. Use OrthoFinder's species tree instead (remove ",
+         "--iqtree_species_tree), or lower --iqtree_min_occupancy if that gives enough orthogroups.")
+}
 
 args <- commandArgs(trailingOnly = TRUE)
 scale_factor <- if (length(args) >= 1) as.numeric(args[1]) else 1000
 is_dated     <- if (length(args) >= 2) tolower(args[2]) %in% c("true", "1", "yes") else FALSE
+# args[3] = --cafe_max_copies: families with at least this many copies in one species
+#           go to the large-family track (default 100, as the CAFE5 tutorial suggests)
+MAX_COPIES   <- if (length(args) >= 3) as.integer(args[3]) else 100L
 
 cat("================================================\n")
 cat("CAFE PREP\n")
@@ -39,7 +64,7 @@ tre <- read.tree('pruned_tree')
 stopifnot("Input tree must be rooted"  = is.rooted(tre))
 stopifnot("Input tree must be binary"  = is.binary(tre))
 if (any(is.na(tre$edge.length)) || any(tre$edge.length <= 0)) {
-  stop("Input tree has missing or non-positive branch lengths — CAFE requires all branches > 0.")
+  stop("The input tree has ", describe_bad_branches(tre))
 }
 
 if (is_dated) {
@@ -156,10 +181,10 @@ if (length(empty_hogs) > 0) {
   ))
 }
 
-MAX_COPIES <- 100L   # families with >=100 copies in any one species are excluded
+max_copies_reason <- paste0('max_copies_ge_', MAX_COPIES)   # e.g. max_copies_ge_100
 
 reason <- rep('retained', nrow(stats))
-reason[stats$n_max >= MAX_COPIES]     <- 'max_copies_ge_100'
+reason[stats$n_max >= MAX_COPIES]     <- max_copies_reason
 reason[stats$n_species_present == 1]  <- 'single_species'
 reason[stats$n_species_present == 0]  <- 'empty_after_subset'
 stats[, exclusion_reason := reason]
