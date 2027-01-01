@@ -33,8 +33,8 @@ SVG = HERE / 'excon_pipeline.svg'
 BLACK, GREY, TAG_GREY = '#000000', '#7f7f7f', '#555555'
 WIDTH, MAIN_X, BYPASS_X, SIDE_X = 520, 198, 240, 291
 LINE_W, R, SIDE_R = 8, 9, 7
-STEP, INPUT_STEP, JOIN_STEP, SIDE_STEP = 56, 50, 30, 42
-LABEL_H, TAG_H = 15, 13
+STEP, INPUT_STEP, JOIN_STEP, SIDE_STEP = 56, 50, 30, 42      # the least; more for long labels
+LABEL_H, TAG_H, NOTE_H, OR_H = 15, 13, 13, 16
 BOX_X, BOX_RIGHT = SIDE_X - 35, WIDTH - 4
 
 
@@ -139,15 +139,17 @@ class Drawing:
         self.text.append(f'<text class="{cls}" x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(text)}</text>')
 
     def label(self, x, y, item, anchor='start'):
-        """A label with its tag under it, centred on y."""
-        lines = item.get('label', '').split('\n')
-        tag = tag_of(item)
-        height = LABEL_H * len(lines) + (TAG_H if tag else 0)
-        base = y - height / 2 + 12
-        for i, text in enumerate(lines):
-            self.write(x, base + i * LABEL_H, text, anchor=anchor)
-        if tag:
-            self.write(x, base + len(lines) * LABEL_H - 1, tag, 'tag', anchor)
+        """A label with its tag and notes under it, centred on y."""
+        base = y - height(item) / 2 + 12
+        for i, text in enumerate(item.get('label', '').split('\n')):
+            self.write(x, base, text, anchor=anchor)
+            base += LABEL_H
+        if 'module' in item:
+            self.write(x, base - 1, tag_of(item), 'tag', anchor)
+            base += TAG_H
+        for note in item.get('notes', ()):
+            self.write(x, base - 1, note, 'note', anchor)
+            base += NOTE_H
 
     def rect(self, x, y, right, bottom, colour):
         """A pale box, on white so that one inside another keeps its own colour."""
@@ -156,7 +158,12 @@ class Drawing:
 
 
 def tag_of(item):
-    return f"[{', '.join(filter(None, (item['module'], item.get('tool'))))}]" if 'module' in item else ''
+    return f"[{', '.join(filter(None, (item['module'], item.get('tool'))))}]"
+
+
+def height(item):
+    return (LABEL_H * (item['label'].count('\n') + 1) + TAG_H * ('module' in item)
+            + NOTE_H * len(item.get('notes', ()))) if 'label' in item else 0
 
 
 def name_modules(spec, called):
@@ -171,74 +178,75 @@ def name_modules(spec, called):
 
 
 def side_heights(side):
-    """Space a side branch takes above and below the y it is attached at."""
+    """How far down each station of a side branch is from the first, and the space needed
+    above the first and below the last."""
     stations = side['stations']
     down = [0]
     for prev, st in zip(stations, stations[1:]):
-        gap = 28 if st.get('end') else SIDE_STEP
-        gap += 14 if st.get('or') else 0
-        gap += 16 if prev.get('input') else 0
-        down.append(down[-1] + gap)
-    notes = 15 * len(side.get('notes', ())) + (8 if side.get('notes') else 0)
-    top = 24 if 'title' in side else (32 if stations[0].get('or') else 16)
-    title = 20 if 'title' in side else 0
-    return down, top, title, notes
+        gap = (height(prev) + height(st)) / 2 + 12 + OR_H * bool(st.get('or')) + 20 * ('input' in prev)
+        down.append(down[-1] + (gap if st.get('end') else max(gap, SIDE_STEP)))
+    return down, height(stations[0]) / 2 + 8 + OR_H * bool(stations[0].get('or')), height(stations[-1]) / 2 + 10
 
 
 def layout(spec):
-    """Give every step a y: evenly spaced, moved down where side branches would overlap."""
+    """Give every step a y: evenly spaced, moved down where labels or branches would overlap."""
     steps, y, side_free = spec['step'], 25, 0
-    ends, zone_top = {}, 0
+    ends, zone_top, boxes = {}, 0, set()
     for i, s in enumerate(steps):
         if i:
             prev = steps[i - 1]
-            if 'input' in s or 'input' in prev:
-                y += INPUT_STEP
-            elif not is_station(s) or not is_station(prev):
-                y += JOIN_STEP
+            if 'input' in prev:                          # its label is under its line
+                y += max(INPUT_STEP, 17 + height({**prev, 'label': prev['input']}) + height(s) / 2)
+            elif 'input' in s:
+                y += max(INPUT_STEP, height(prev) / 2 + 16)
             else:
-                y += STEP
-            y += LABEL_H * max(0, s.get('label', '').count('\n'))
-            if s.get('zone') != prev.get('zone'):           # clear of what is above, title too
-                zone_top = max(prev['y'] + 24, side_free) + 34
-                y = max(y, zone_top + 38 + 7 * s.get('label', '').count('\n'))
+                y += max(STEP if 'label' in s and 'label' in prev else JOIN_STEP,
+                         (height(prev) + height(s)) / 2 + 16)
+            if s.get('zone') != prev.get('zone'):        # clear of what is above, title too
+                zone_top = max(prev['bottom'], side_free) + 34
+                y = max(y, zone_top + max(38, height(s) / 2 + 14))
                 side_free = max(side_free, zone_top)
         if s.get('id') in ends:                          # a loop comes back here
             y = max(y, ends[s['id']])
             side_free = max(side_free, y + 14)
         side = s.get('side')
         if side:
-            down, top, title, notes = side_heights(side)
+            down, top, below = side_heights(side)
+            box = side.get('box')
+            title = 26 if box and box not in boxes else 0
+            boxes.add(box)
             if side['kind'] == 'branch':
-                above = down[side.get('attach', 0)] + top + title
-                y = max(y, side_free + above)
-                side['ys'] = [y - down[side.get('attach', 0)] + d for d in down]
-                side_free = side['ys'][-1] + 24 + notes + 10
+                above = down[side.get('attach', 0)]
+                y = max(y, side_free + above + top + title)
+                side['ys'] = [y - above + d for d in down]
+                side['top'], side['bottom'] = side['ys'][0] - top, side['ys'][-1] + below
+                side_free = side['bottom'] + (14 if box else 0)
             else:
                 # leaves between the previous step and this one, and starts side by side
-                start = max(y - 28, side_free + title + 6)
+                start = max(y - 28, side_free + title + 12)
                 y = max(y, start + 28)
                 side['start'] = start
-                side['ys'] = [start + top + 6 + d for d in down]
-                bottom = side['ys'][-1] + 28 + notes
+                side['ys'] = [start + top + 8 + d for d in down]
+                bottom = side['ys'][-1] + below + 8
+                side['top'] = start - 10
                 if 'rejoin' in side:
                     ends[side['rejoin']] = bottom
                 else:
                     side['end'] = bottom
-                    if is_station(s):                    # the alternative, halfway down
+                    if 'label' in s:                     # the alternative, halfway down
                         y = max(y, (start + bottom) / 2)
                 side_free = bottom + 14
-        s['y'], s['top'], s['bottom'] = y, zone_top, max(y + 24, side_free if side else 0)
+        s['y'], s['top'] = y, zone_top
+        s['bottom'] = max(y + max(24, height(s) / 2 + 12), side_free if side else 0)
         if side and 'end' in side:
-            y = max(y, side['end'] - (STEP - 34))
+            y = max(y, side['end'] - 22)
     by_id = {s['id']: s for s in steps if 'id' in s}
     for s in steps:
-        if 'rejoin' in s.get('side', {}):
-            s['side']['end'] = by_id[s['side']['rejoin']]['y']
-
-
-def is_station(s):
-    return bool(s.get('processes'))
+        side = s.get('side', {})
+        if 'rejoin' in side:
+            side['end'] = by_id[side['rejoin']]['y']
+        if side.get('kind') == 'loop':
+            side['bottom'] = side['end'] + 10
 
 
 def draw_side(d, s):
@@ -246,34 +254,24 @@ def draw_side(d, s):
     x = side.get('x', SIDE_X)
     if side['kind'] == 'branch':
         at = ys[side.get('attach', 0)]
-        d.line([(MAIN_X, at), (SIDE_X, at)], GREY)
+        d.line([(MAIN_X, at), (x, at)], GREY)
         if len(ys) > 1:
-            d.line([(SIDE_X, ys[0]), (SIDE_X, ys[-1])], GREY)
-        top, bottom = ys[0], ys[-1]
+            d.line([(x, ys[0]), (x, ys[-1])], GREY)
     else:
         top, bottom = side['start'], side['end']
         d.line([(MAIN_X, top), (x, top), (x, bottom), (MAIN_X, bottom)], GREY)
-    if 'title' in side:
-        box_top = top - (22 if side['kind'] == 'branch' else 10)
-        box_bottom = bottom + (18 if side['kind'] == 'branch' else 10)
-        right = BOX_RIGHT - (8 if s.get('zone') else 0)
-        d.boxes += d.rect(BOX_X, box_top, right, box_bottom, side['colour'])
-        d.write(right - 2, box_top - 5, side['title'], 'title', 'end')
     for st, y in zip(side['stations'], ys):
+        d.label(x + 14, y, st)
         if st.get('end'):
-            d.write(x + 14, y + 5, st['label'])
             continue
         d.station(x, y, SIDE_R, BLACK, st.get('processes', ()))
-        d.label(x + 14, y, st)
         if st.get('or'):
-            d.write(x + 14, y - 18, 'OR')
+            d.write(x + 14, y - height(st) / 2 - 4, 'OR' if st['or'] is True else st['or'])
         if 'input' in st:
-            iy = y + 25
+            iy = y + height(st) / 2 + 12
             d.line([(x, iy), (x + 14, iy)], GREY)
             d.arrow(x + 20, iy, 'left', GREY)
             d.write(x + 38, iy + 5, st['input'])
-    for i, note in enumerate(side.get('notes', ())):
-        d.write(x + 14, ys[-1] + 34 + 15 * i, note, 'note')
 
 
 def draw_bypass(d, bypass, top, bottom):
@@ -303,10 +301,18 @@ def draw(spec):
         if 'input' in s:
             d.line([(34, y), (MAIN_X, y)], GREY)
             d.arrow(22, y, 'right', GREY)
-            d.label(10, y + 17 + 7 * s['input'].count('\n'), {'label': s['input']})
-        elif is_station(s):
-            d.station(MAIN_X, y, R, GREY if s.get('optional') else BLACK, s.get('processes', ()))
+            item = {'label': s['input'], 'notes': s.get('notes', ())}
+            d.label(10, y + 10 + height(item) / 2, item)
+        elif 'label' in s:
+            if s.get('processes'):
+                d.station(MAIN_X, y, R, GREY if s.get('optional') else BLACK, s['processes'])
             d.label(MAIN_X - 18, y, s, 'end')
+    for name, box in spec.get('boxes', {}).items():
+        inside = [s for s in steps if s.get('side', {}).get('box') == name]
+        right = BOX_RIGHT - (8 if inside[0].get('zone') else 0)
+        top, bottom = inside[0]['side']['top'], inside[-1]['side']['bottom']
+        d.boxes += d.rect(BOX_X, top, right, bottom, box['colour'])
+        d.write(right - 2, top - 5, box['title'], 'title', 'end')
     for name, zone in spec.get('zones', {}).items():
         inside = [s for s in steps if s.get('zone') == name]
         top, bottom = inside[0]['top'], max(s['bottom'] for s in inside)
@@ -317,15 +323,13 @@ def draw(spec):
         y = 40 + 21 * i
         d.line([(SIDE_X + 60, y), (SIDE_X + 87, y)], colour)
         d.write(SIDE_X + 98, y + 5, text)
-    d.write(SIDE_X + 60, 84, '* needs eggNOG or GO files', 'note')
-    d.write(SIDE_X + 60, 99, '** needs eggNOG', 'note')
 
-    height = max(s['bottom'] for s in steps) + 8
+    page_h = max(s['bottom'] for s in steps) + 8
     # grey under black, so a branch never cuts into the main line
     lines = [x for c, x in sorted(d.lines, key=lambda cx: cx[0] == BLACK)]
     svg = f'''<?xml version="1.0" encoding="UTF-8"?>
 <!-- Generated by pipeline_diagram.py from pipeline_diagram.toml: edit those, not this file -->
-<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height:g}" viewBox="0 0 {WIDTH} {height:g}">
+<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{page_h:g}" viewBox="0 0 {WIDTH} {page_h:g}">
 <title>excon pipeline</title>
 <style>
 text {{ font-family: Helvetica, Arial, sans-serif; }}
@@ -335,9 +339,9 @@ text {{ font-family: Helvetica, Arial, sans-serif; }}
 .label {{ font-size: 14px; }}
 .title {{ font-size: 14px; font-weight: bold; }}
 .tag {{ font-size: 10px; fill: {TAG_GREY}; }}
-.note {{ font-size: 11px; }}
+.note {{ font-size: 11px; font-style: italic; }}
 </style>
-<rect fill="white" width="{WIDTH}" height="{height:g}"/>
+<rect fill="white" width="{WIDTH}" height="{page_h:g}"/>
 ''' + '\n'.join(d.zones + d.boxes + lines + d.marks + d.text) + '\n</svg>\n'
     return svg, d.y_of
 
