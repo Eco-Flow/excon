@@ -15,63 +15,81 @@ can be run on expanded and contracted gene families, and on genes grouped by
 chromosome.
 
 It works with any set of species that have a genome (fasta) and annotation (gff) file. 
-(minimum of 5 species ideally up to around 30). Maximum 100 species (normally). 
+(minimum of 5 species ideally up to around 30). For more than about 100 species, give a core 
+set with `--orthofinder_core` (see [Many species](#many-species-orthofinder-coreassign-optional)).
 
 ## Overview
 
-The general pipeline logic is as follows:
+The steps below follow the map, top to bottom, with each step's module in brackets. Grey lines 
+and circles on the map are optional. Click the map to enlarge it, or see it 
+[in two columns](docs/images/excon_pipeline_2_columns.svg).
 
-<img width="398" alt="The steps of the excon pipeline, top to bottom" src="docs/images/excon_pipeline.svg" align="right" />
+<a href="docs/images/excon_pipeline.svg"><img width="398" alt="The steps of the excon pipeline, top to bottom" src="docs/images/excon_pipeline.svg" align="right" /></a>
+
+### Preparing the genomes
 
 * Downloads genome and annotation files from NCBI `[NCBIGENOMEDOWNLOAD]`, or you provide your own.
-* Or starts from proteomes you provide, one protein per gene `[PREPARE_PROTEINS]` (see `--input_proteins`).
-* Unzips the files, if necessary `[GUNZIP]`
-* Sanitises GFF annotations and extracts longest isoform `[AGAT_SPKEEPLONGESTISOFORM]`.
+* Unzips the files, if necessary `[GUNZIP]`.
+* Sanitises GFF annotations and keeps the longest isoform of each gene `[AGAT_SPKEEPLONGESTISOFORM]`.
 * Gets the protein sequences `[GFFREAD]`.
-* Renames the genes to gene name (as some will be isoform name) `RENAME_FASTA`.
-* Finds orthologous genes across species `[ORTHOFINDER_CAFE]`, or accepts a pre-computed tree and orthogroups to skip this step (see `--input_tree` / `--input_orthogroups`). For many species, runs OrthoFinder on a core set and assigns the others to its orthogroups `[ORTHOFINDER_ASSIGN]` (see `--orthofinder_core`).
-* Optionally re-infers the species tree with IQ-TREE2 from a concatenated single-copy orthogroup alignment `[EXTRACT_SINGLE_COPY]`, `[ALIGN_SINGLE_COPY]`, `[CONCAT_SINGLE_COPY]`, `[IQTREE_SPECIES_TREE]`, `[ROOT_TREE]` (see `--iqtree_species_tree`).
-* Rescales OrthoFinder branch lengths and converts to an ultrametric tree for CAFE `[RESCALE_TREE]`, `[CAFE_PREP]`, or time-calibrates it when node ages are supplied, with `ape::chronos` `[DATE_TREE]` or IQ-TREE's LSD2 (subworkflow `[LSD2_DATING]`: `[LSD2_PREPARE]`, `[DATE_TREE_LSD2]`, `[LSD2_CHECK]`) (see `--tree_calibrations`, `--dating_method`).
-* Optionally restricts the analysis to one clade `[PRUNE_TREE]` (see `--cafe_clade` / `--cafe_species`).
-* Optionally removes transposable-element families, using the eggNOG annotations `[TE_FAMILY_FILTER]` (see `--cafe_te_filter`).
-* Prepares gene count input, estimates the error model, and builds an ultrametric tree `[CAFE_PREP]`.
-* Fits the families too large for the main model one at a time, with λ fixed to the main estimate `[CAFE_RUN_LARGE]` (see `--cafe_large_mode`, `--cafe_max_copies`).
-* Runs CAFE5 with k=1 to k=`cafe_max_k` (default 6) rate categories in parallel `[CAFE_RUN_K]`.
-* Compares all k runs by AIC and selects the best k `[CAFE_SELECT_K]`.
-* Re-runs CAFE5 at the best k with a Poisson root size distribution (`-p`) `[CAFE_RUN_BEST]`.
-* Compares uniform vs Poisson root at the best k by AIC, selects the winner `[CAFE_MODEL_COMPARE]`.
-* Optionally fits the families dropped at the root in a separate `-z` sensitivity run `[CAFE_RUN_ZERO_ROOT]` (see `--cafe_zero_root`).
-* Tabulates the fitted parameters of every model compared `[CAFE_MODEL_PARAMETERS]`.
-* Plots gene family expansions and contractions for the best model `[CAFE_PLOT]`.
-* Optionally tests the significantly changed families for KEGG pathway enrichment `[CAFE_KEGG_ENRICHMENT]` (see `--cafe_kegg`).
-* Records what became of every gene family: modelled, filtered out and why, or dropped `[CAFE_FAMILY_STATUS]`.
+* Or starts from proteomes you provide, one protein per gene `[PREPARE_PROTEINS]` (see `--input_proteins`).
+* Names each protein after its gene, and deals with premature stop codons `[RENAME_FASTA]` (see `--internal_stop_action`).
 
-### Optional — GO enrichment (`--run_eggnog` or `--predownloaded_gofiles`)
+### Quality control (optional, `--stats`)
 
-* GO annotation can be run in two ways:
+* `[AGAT_SPSTATISTICS]`: Gene, exon, and intron statistics.
+* `[QUAST]`: Assembly contiguity statistics (N50 etc).
+* `[BUSCO_BUSCO]`: Completeness of the gene set compared to the genes expected.
+
+### Functional annotation (optional, `--run_eggnog` or `--predownloaded_gofiles`)
+
+GO enrichment needs GO terms for the genes, which can come from either of:
 - **Run EggNOG-mapper** (`--run_eggnog`): assigns GO terms from scratch using the EggNOG database (~45 GB). 
   Provide `--eggnog_data_dir` to reuse a pre-downloaded copy and avoid re-downloading on every run.
 - **Supply your own GO files** (`--predownloaded_gofiles`): if you already have gene-to-GO mappings, 
   point to a directory of `{species_id}.go.txt` files and skip EggNOG entirely (see [Parameters](#go-annotation-optional) below).
-* Optionally downloads the EggNOG-mapper database `[EGGNOG_DOWNLOAD]`. Default is on, unless you provide it.
-* Optionally assigns GO terms to genes using EggNOG-mapper `[EGGNOGMAPPER]`, or reads GO terms from user-supplied files.
-* Optionally prepares GO gene lists from the best CAFE model results `[CAFE_GO_PREP]`.
-* Optionally runs GO enrichment in parallel, one job per species/node 
-  and direction (expansion/contraction) `[CAFE_GO_RUN]`.
 
-### Optional — chromosome GO enrichment (`--chromo_go`, requires GO annotation)
+KEGG enrichment, orthogroup descriptions and the transposable-element filter use EggNOG-mapper's 
+other annotations, so they need `--run_eggnog`.
 
-* Optionally plots GO enrichment of genes by chromosome `[CHROMO_GO]`.
-* Optionally summarizes GO enrichment by chromosome `[SUMMARIZE_CHROMO_GO]`, plotting the
-  `--chromo_go_max_chroms` (default 15) most significant chromosomes/scaffolds — the full
-  per-chromosome results are always written to the CSV outputs regardless of this cap.
+* Downloads the EggNOG-mapper database, unless you provide it `[EGGNOG_DOWNLOAD]`.
+* Annotates the proteins with descriptions, Pfam domains, KEGG pathways and GO terms `[EGGNOGMAPPER]`.
+* Extracts the GO terms of each gene `[EGGNOG_TO_GO]`.
 
-### Optional — genome quality statistics (`--stats`)
+### Orthogroups
 
-* Optionally describes genome assembly and annotation:
-  - `[BUSCO_BUSCO]`: Completeness of the genome compared to expected gene set.
-  - `[QUAST]`: Assembly contiguity statistics (N50 etc).
-  - `[AGAT_SPSTATISTICS]`: Gene, exon, and intron statistics.
+* Searches all proteins against each other `[ORTHOFINDER_BLAST]`, then builds the orthogroups and a species tree `[ORTHOFINDER_PHYLO]`, with OrthoFinder 3.
+* For many species, does this for a core set only, and assigns the others to its orthogroups `[ORTHOFINDER_ASSIGN]` (see `--orthofinder_core`).
+* Or runs OrthoFinder 2.5.5 instead `[ORTHOFINDER_V2]` (see `--orthofinder_v2`).
+* Or skips this step, with a pre-computed tree and orthogroups (see `--input_tree` / `--input_orthogroups`) or earlier OrthoFinder results (see `--orthofinder_results`).
+* With `--run_eggnog`, describes each orthogroup from its genes' annotations `[OG_ANNOTATION_SUMMARY]`.
+* Optionally tests the genes on each chromosome for GO enrichment `[CHROMO_GO]` (see `--chromo_go`; needs GO terms), 
+  and summarizes the results `[SUMMARIZE_CHROMO_GO]`, plotting the `--chromo_go_max_chroms` (default 15) most significant 
+  chromosomes/scaffolds — the full per-chromosome results are always written to the CSV outputs regardless of this cap.
+
+### Species tree
+
+* Uses OrthoFinder's species tree, or optionally infers one with IQ-TREE2 from a concatenated single-copy orthogroup alignment `[EXTRACT_SINGLE_COPY]`, `[ALIGN_SINGLE_COPY]`, `[CONCAT_SINGLE_COPY]`, `[IQTREE]`, `[ROOT_TREE]` (see `--iqtree_species_tree`).
+* Rescales its branch lengths `[RESCALE_TREE]`, which leaves CAFE's λ without a time unit. 
+  Or, if you supply node ages, time-calibrates it, so λ is per million years, with `ape::chronos` `[DATE_TREE]` or IQ-TREE's LSD2 (subworkflow `[LSD2_DATING]`: `[LSD2_PREPARE]`, `[DATE_TREE_LSD2]`, `[LSD2_CHECK]`) (see `--tree_calibrations`, `--dating_method`).
+* Optionally keeps only one clade, or chosen species, to study gains and losses within it `[PRUNE_TREE]` (see `--cafe_clade` / `--cafe_species`).
+
+### CAFE
+
+* Optionally removes transposable-element families, found by their eggNOG annotations `[TE_FAMILY_FILTER]` (see `--cafe_te_filter`).
+* Counts the genes in each family, makes the tree ultrametric if it isn't already, and estimates the error model `[CAFE_PREP]`. λ, α and the error model can also be reused from an earlier run (see `--cafe_fixed_lambda`, `--cafe_fixed_alpha`, `--cafe_error_model`).
+* Runs CAFE5 with k=1 to k=`cafe_max_k` (default 6) rate categories in parallel `[CAFE_RUN_K]`.
+* Compares all k runs by AIC and selects the best k `[CAFE_SELECT_K]`.
+* Re-runs CAFE5 at the best k with a Poisson root size distribution (`-p`) `[CAFE_RUN_BEST]`.
+* Compares uniform vs Poisson root at the best k by AIC, selects the winner `[CAFE_MODEL_COMPARE]`, and tabulates the fitted parameters of every model compared `[CAFE_MODEL_PARAMETERS]`.
+* Splits off the families too large for the main model `[CAFE_LARGE_FAMILY_COUNTS]`, fits them one at a time, with λ fixed to the main estimate `[CAFE_RUN_LARGE]`, and merges the results `[MERGE_CAFE_LARGE_RESULTS]` (see `--cafe_large_mode`, `--cafe_max_copies`).
+* Optionally fits the families absent at the root, which the main model leaves out, in a separate `-z` sensitivity run `[CAFE_RUN_ZERO_ROOT]` (see `--cafe_zero_root`).
+* Records what became of every gene family: modelled, filtered out and why, or dropped `[CAFE_FAMILY_STATUS]`.
+* Lists the families that changed significantly on each branch `[CAFE_SIG_FAMILIES]`.
+* Optionally tests them for KEGG pathway enrichment `[CAFE_KEGG_ENRICHMENT]` (see `--cafe_kegg`).
+* Plots gene family expansions and contractions for the best model `[CAFE_PLOT]`.
+* If there are GO terms, prepares the gene lists `[CAFE_GO_PREP]`, tests them for GO enrichment in parallel, one job per 
+  species/node and direction (expansion/contraction) `[CAFE_GO_RUN]`, and plots the results `[PLOT_CAFE_GO]`.
 
 ## Installation
 
